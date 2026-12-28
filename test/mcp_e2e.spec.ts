@@ -212,6 +212,18 @@ describe('MCP producer server', () => {
         units_leased: 0,
         units_done: 1,
       });
+
+      const stored = store.db
+        .prepare('select receipt_id, receipt_json from receipts')
+        .all() as Array<{ receipt_id: string; receipt_json: string }>;
+      expect(stored.length).toBeGreaterThanOrEqual(2);
+      for (const row of stored) {
+        const verifiedReceipt = airVerify(
+          JSON.parse(row.receipt_json) as AgentIntakeReceipt,
+          publicKey,
+        );
+        expect(verifiedReceipt.status, `${row.receipt_id}: ${verifiedReceipt.output}`).toBe(0);
+      }
     } finally {
       await ingest.close();
       await worker.close();

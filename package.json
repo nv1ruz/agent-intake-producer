@@ -14,7 +14,8 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "start": "node dist/server/main.mjs",
-    "token": "npm run build --silent && node dist/cli/token.mjs"
+    "token": "npm run build --silent && node dist/cli/token.mjs",
+    "keygen": "npm run build --silent && node dist/cli/keygen.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

@@ -1,0 +1,9 @@
+{
+  "projects": [
+    {
+      "id": "example-project",
+      "repo": "/srv/repos/example-project",
+      "branch": "main"
+    }
+  ]
+}
