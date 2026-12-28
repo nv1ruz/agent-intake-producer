@@ -2,25 +2,26 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createIntakeModule } from '../../../composition-root.js';
-import type { IdentityType, Role } from '../../../domain/entities/index.js';
+import {
+  IDENTITY_TYPES,
+  type IdentityType,
+  ROLES,
+  type Role,
+} from '../../../domain/entities/index.js';
 import { openStore } from '../../repositories/sqlite/index.js';
+import { parseFlags } from './cli-flags.utility.js';
 
 const USAGE = `usage:
   token issue --id <id> --type <agent|human> --role <ingest|worker|human|reader> [--label <label>]
   token revoke <token>
   token whoami <token>`;
 
-function parseFlags(args: string[]): Record<string, string> {
-  const flags: Record<string, string> = {};
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index];
-    const value = args[index + 1];
-    if (!key?.startsWith('--') || value === undefined) {
-      throw new Error(`invalid argument: ${key ?? ''}`);
-    }
-    flags[key.slice(2)] = value;
-  }
-  return flags;
+function isIdentityType(value: string): value is IdentityType {
+  return (IDENTITY_TYPES as readonly string[]).includes(value);
+}
+
+function isRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
 }
 
 /** Punto de entrada del CLI `token` (`issue|revoke|whoami`). */
@@ -35,14 +36,14 @@ export function main(argv: string[]): number {
     if (command === 'issue') {
       const flags = parseFlags(rest);
       const { id, type, role, label } = flags;
-      if (!id || !type || !role) {
+      if (!id || !type || !role || !isIdentityType(type) || !isRole(role)) {
         console.error(USAGE);
         return 64;
       }
       const token = tokenManager.issueToken({
         id,
-        type: type as IdentityType,
-        role: role as Role,
+        type,
+        role,
         ...(label ? { label } : {}),
       });
       console.log(token);

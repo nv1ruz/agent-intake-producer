@@ -1,7 +1,9 @@
 /** Roles de cliente del MCP y sus tools. */
-export type Role = 'ingest' | 'worker' | 'human' | 'reader';
+export const ROLES = ['ingest', 'worker', 'human', 'reader'] as const;
+export type Role = (typeof ROLES)[number];
 /** Tipos de identidad; `service` es interna y no recibe token. */
-export type IdentityType = 'agent' | 'human' | 'service';
+export const IDENTITY_TYPES = ['agent', 'human', 'service'] as const;
+export type IdentityType = (typeof IDENTITY_TYPES)[number];
 
 /** Identidad autenticada que viaja en el payload de cada caso de uso. */
 export interface IIdentityEntity {

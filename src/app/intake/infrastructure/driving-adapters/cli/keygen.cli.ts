@@ -2,6 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseFlags } from './cli-flags.utility.js';
 
 /** Resultado de `keygen`: id, archivo de la clave y pública base64url. */
 export interface GeneratedKey {
@@ -39,19 +40,6 @@ export function generateSigningKey(
     key_file: outPath,
     public_key: Buffer.from(raw).toString('base64url'),
   };
-}
-
-function parseFlags(args: string[]): Record<string, string> {
-  const flags: Record<string, string> = {};
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index];
-    const value = args[index + 1];
-    if (!key?.startsWith('--') || value === undefined) {
-      throw new Error(`invalid argument: ${key ?? ''}`);
-    }
-    flags[key.slice(2)] = value;
-  }
-  return flags;
 }
 
 /** Punto de entrada del CLI `keygen`; devuelve el código de salida. */
