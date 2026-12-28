@@ -23,7 +23,7 @@ export interface IUnitSubmitClaimInputDto {
   class: ClaimClass;
   evidence: IUnitSubmitEvidenceInputDto[];
   verdict: ClaimVerdict;
-  findings?: IUnitSubmitFindingInputDto[];
+  findings: IUnitSubmitFindingInputDto[];
   missing?: string[];
 }
 

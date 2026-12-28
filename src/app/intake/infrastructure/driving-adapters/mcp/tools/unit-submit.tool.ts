@@ -47,8 +47,7 @@ export const ClaimInputSchema = z
     findings: z
       .array(FindingInputSchema)
       .max(1000)
-      .optional()
-      .describe('Findings from investigating the project repository.'),
+      .describe('Findings from investigating the project repository; may be empty.'),
     missing: z
       .array(LongStringSchema)
       .max(1000)
