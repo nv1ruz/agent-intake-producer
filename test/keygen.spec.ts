@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { generateSigningKey } from '../src/app/intake/infrastructure/driving-adapters/cli/index.js';
+import { main as keygenMain } from '../src/app/intake/infrastructure/driving-adapters/cli/keygen.cli.js';
 import { loadSignerFromEnv } from '../src/app/intake/infrastructure/external-services/index.js';
 
 describe('keygen', () => {
@@ -15,5 +16,9 @@ describe('keygen', () => {
 
     const signer = loadSignerFromEnv({ AIR_KEY_ID: 'k1', AIR_SIGNING_KEY_FILE: file });
     expect(signer.keyId).toBe('k1');
+  });
+
+  it('rejects an unknown flag instead of ignoring it', () => {
+    expect(() => keygenMain(['--bogus', 'x'])).toThrow(/unknown flag: --bogus/);
   });
 });

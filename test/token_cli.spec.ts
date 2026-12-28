@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,11 +22,37 @@ describe('token CLI argument validation', () => {
     const code = main(['issue', '--id', 'a1', '--type', 'robot', '--role', 'worker']);
     expect(code).toBe(64);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('--type <agent|human>'));
+    if (process.env.PRODUCER_STORE) expect(existsSync(process.env.PRODUCER_STORE)).toBe(false);
   });
 
   it('rejects an unknown role with a usage error', () => {
     const code = main(['issue', '--id', 'a1', '--type', 'agent', '--role', 'admin']);
     expect(code).toBe(64);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('--role <ingest|worker'));
+    if (process.env.PRODUCER_STORE) expect(existsSync(process.env.PRODUCER_STORE)).toBe(false);
+  });
+
+  it('rejects an unknown flag with a usage error before touching the store', () => {
+    const code = main([
+      'issue',
+      '--id',
+      'a1',
+      '--type',
+      'agent',
+      '--role',
+      'worker',
+      '--bogus',
+      'x',
+    ]);
+    expect(code).toBe(64);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('unknown flag: --bogus'));
+    if (process.env.PRODUCER_STORE) expect(existsSync(process.env.PRODUCER_STORE)).toBe(false);
+  });
+
+  it('rejects the internal service identity without creating the store', () => {
+    const code = main(['issue', '--id', 'svc', '--type', 'service', '--role', 'worker']);
+    expect(code).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('service identities'));
+    if (process.env.PRODUCER_STORE) expect(existsSync(process.env.PRODUCER_STORE)).toBe(false);
   });
 });

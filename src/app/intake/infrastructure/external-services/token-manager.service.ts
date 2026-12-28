@@ -6,7 +6,13 @@ function hashToken(raw: string): string {
   return createHash('sha256').update(raw, 'utf8').digest('hex');
 }
 
-function assertCompatible(spec: ITokenSpecEntity): void {
+/**
+ * Valida que la especificación de token sea emitible.
+ *
+ * Lanza si el tipo o el rol no forman una combinación válida: las identidades
+ * `service` son internas y el rol `human` exige identidad `human`.
+ */
+export function assertTokenSpecCompatible(spec: ITokenSpecEntity): void {
   if (spec.type === 'service') {
     throw new Error('service identities are internal; no client token is issued for them');
   }
@@ -30,7 +36,7 @@ export class TokenManagerService {
   }
 
   public issueToken(spec: ITokenSpecEntity): string {
-    assertCompatible(spec);
+    assertTokenSpecCompatible(spec);
     const raw = randomBytes(32).toString('base64url');
     this.tokenRepository.save({
       tokenHash: hashToken(raw),

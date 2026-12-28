@@ -1,7 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseFlags } from './cli-flags.utility.js';
 
 /** Resultado de `keygen`: id, archivo de la clave y pública base64url. */
@@ -45,19 +44,13 @@ export function generateSigningKey(
 /** Punto de entrada del CLI `keygen`; devuelve el código de salida. */
 export function main(argv: string[]): number {
   const force = argv.includes('--force');
-  const flags = parseFlags(argv.filter((arg) => arg !== '--force'));
+  const flags = parseFlags(
+    argv.filter((arg) => arg !== '--force'),
+    ['out', 'key-id'],
+  );
   const out = flags.out ?? 'store/signing.pem';
   const keyId = flags['key-id'] ?? 'producer-1';
   const generated = generateSigningKey(out, keyId, { force });
   console.log(JSON.stringify(generated, null, 2));
   return 0;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    process.exit(main(process.argv.slice(2)));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  }
 }
