@@ -11,6 +11,7 @@ import {
 } from '@nv1ruz/agent-intake-receipt/feed';
 import { z } from 'zod';
 import type { Identity } from '../auth.js';
+import { logEvent } from '../log.js';
 import type { Store } from '../store/db.js';
 import { type SegmentRecord, segmentRecords } from '../units/segment.js';
 import { type Envelope, fail, type Issue, ok, runTool } from './envelope.js';
@@ -222,6 +223,14 @@ export async function feedIngest(
       store.db.exec('rollback');
       throw error;
     }
+
+    logEvent('info', 'feed.ingested', {
+      batch_id: batchId,
+      feed_id: feedId,
+      accepted: fresh.length,
+      duplicated,
+      actor: identity.id,
+    });
 
     return ok({
       batch_id: batchId,

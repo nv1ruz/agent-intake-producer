@@ -5,5 +5,8 @@ coverage/
 *.tgz
 .DS_Store
 .env
+.env.*
 store/
+*.pem
+*.key
 .squad/

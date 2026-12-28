@@ -5,6 +5,7 @@ import { signAirReceipt } from '../air/sign.js';
 import type { ReceiptSigner } from '../air/signer.js';
 import type { Identity } from '../auth.js';
 import { setCandidateStatus } from '../candidates/state.js';
+import { logEvent } from '../log.js';
 import type { Store } from '../store/db.js';
 import { type Envelope, fail, ok, runTool } from './envelope.js';
 
@@ -137,6 +138,13 @@ export async function candidateDecide(
       store.db.exec('rollback');
       throw error;
     }
+
+    logEvent('info', 'candidate.decided', {
+      candidate_id: row.candidate_id,
+      receipt_id: signed.receipt_id,
+      decision,
+      actor: identity.id,
+    });
 
     return ok({ receipt: signed });
   });

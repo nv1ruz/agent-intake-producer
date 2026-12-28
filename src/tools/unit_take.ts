@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Identity } from '../auth.js';
+import { logEvent } from '../log.js';
 import type { Store } from '../store/db.js';
 import { type Envelope, fail, ok, runTool } from './envelope.js';
 
@@ -92,6 +93,12 @@ export async function unitTake(
         uid: recordRow.uid,
         ...(JSON.parse(recordRow.record_json) as Record<string, unknown>),
       }));
+
+      logEvent('info', 'unit.taken', {
+        unit_id: unitRow.id,
+        expires_at: expiresAt,
+        actor: identity.id,
+      });
 
       return ok({
         lease_token: leaseToken,

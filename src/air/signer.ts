@@ -1,5 +1,6 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { registerSecret } from '../redact.js';
 
 export interface ReceiptSigner {
   keyId: string;
@@ -17,6 +18,7 @@ export function loadSignerFromEnv(env: NodeJS.ProcessEnv = process.env): Receipt
     : undefined;
   const raw = fromFile ?? env.AIR_SIGNING_KEY;
   if (!raw) throw new Error('AIR_SIGNING_KEY_FILE or AIR_SIGNING_KEY is required');
+  registerSecret(raw);
   return {
     keyId,
     signer: { type: 'agent', id: env.AIR_SIGNER_ID ?? DEFAULT_SIGNER_ID },

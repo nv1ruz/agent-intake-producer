@@ -23,6 +23,7 @@ import {
   resolveDedupe,
   sourceKey,
 } from '../candidates/state.js';
+import { logEvent } from '../log.js';
 import type { Store } from '../store/db.js';
 import { type Envelope, fail, type Issue, ok, runTool } from './envelope.js';
 
@@ -353,6 +354,12 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
         store.db.exec('rollback');
         throw error;
       }
+
+      logEvent('info', 'unit.submitted', {
+        unit_id: unit.id,
+        receipts: summaries.length,
+        actor: identity.id,
+      });
 
       return ok({ receipts: summaries });
     });
