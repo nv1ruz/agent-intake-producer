@@ -1,0 +1,62 @@
+import type { z } from 'zod';
+import {
+  EProcessStatus,
+  type IProcessIssue,
+  type IProcessResponse,
+} from '../../../../../common/interfaces/index.js';
+import type { IIdentityEntity } from '../../../domain/entities/index.js';
+import { canUse, type ToolName } from './tool-catalog.js';
+import type { IToolEnvelope, IToolFailure, IToolIssue } from './tool-definition.interface.js';
+
+export function inputIssues(error: z.ZodError): IToolIssue[] {
+  return error.issues.map((issue) => ({
+    code: 'input.invalid',
+    message: issue.message,
+    path: `/${issue.path.map(String).join('/')}`,
+  }));
+}
+
+export function ok<T extends object>(data: T): { ok: true } & T {
+  return { ...data, ok: true };
+}
+
+export function fail(issue: IToolIssue | IToolIssue[]): IToolFailure {
+  return { ok: false, issues: Array.isArray(issue) ? issue : [issue] };
+}
+
+export function toEnvelope<T extends object>(response: IProcessResponse<T>): IToolEnvelope<T> {
+  if (response.status === EProcessStatus.SUCCESS) {
+    return ok((response.data ?? {}) as T);
+  }
+  const issues: IProcessIssue[] =
+    response.issues && response.issues.length > 0
+      ? response.issues
+      : [
+          {
+            code: response.status === EProcessStatus.ERROR ? 'internal' : 'invalid',
+            message: response.message,
+          },
+        ];
+  return fail(issues);
+}
+
+export async function runTool<T extends object>(
+  identity: IIdentityEntity,
+  tool: ToolName,
+  handler: () => Promise<IToolEnvelope<T>> | IToolEnvelope<T>,
+): Promise<IToolEnvelope<T>> {
+  if (!canUse(identity.role, tool)) {
+    return fail({
+      code: 'auth.forbidden',
+      message: `identity '${identity.id}' with role '${identity.role}' cannot call '${tool}'`,
+    });
+  }
+  try {
+    return await handler();
+  } catch (error) {
+    return fail({
+      code: 'internal',
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}

@@ -8,7 +8,7 @@ import {
   fail,
   ok,
   runTool,
-} from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-handlers.js';
+} from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-envelope.js';
 
 describe('tool catalog', () => {
   it('shows each role only its tools', () => {

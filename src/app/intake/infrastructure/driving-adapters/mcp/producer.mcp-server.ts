@@ -5,7 +5,7 @@ import { createIntakeModule } from '../../../composition-root.js';
 import type { IReceiptSigner } from '../../../domain/services/receipt-signer.interface.js';
 import type { Store } from '../../repositories/sqlite/store.js';
 import { visibleTools } from './tool-catalog.js';
-import { buildToolset } from './tool-handlers.js';
+import { buildToolset } from './tool-registry.js';
 
 export interface ProducerServerOptions {
   store: Store;

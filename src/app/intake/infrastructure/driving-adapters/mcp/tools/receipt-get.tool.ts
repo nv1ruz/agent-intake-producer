@@ -1,0 +1,25 @@
+import { z } from 'zod';
+import type { IIntakeUseCases } from '../../../../application/index.js';
+import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
+import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
+
+const ReceiptGetInputSchema = z.looseObject({
+  receipt_id: z.string().min(1),
+});
+
+export function createReceiptGetTool(useCases: IIntakeUseCases): IToolDefinition {
+  return {
+    description: `Return a stored AIR receipt verbatim, ready for offline air-verify. ${ENVELOPE_NOTE}`,
+    inputShape: { receipt_id: z.string() },
+    invoke: (identity, input) =>
+      runTool(identity, 'receipt_get', async () => {
+        const parsed = ReceiptGetInputSchema.safeParse(input);
+        if (!parsed.success) return fail(inputIssues(parsed.error));
+        const response = await useCases.getReceipt.execute({
+          identity,
+          receipt_id: parsed.data.receipt_id,
+        });
+        return toEnvelope(response);
+      }),
+  };
+}
