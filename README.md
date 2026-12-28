@@ -8,7 +8,7 @@ dismiss candidates the next day.
 
 - Status: alpha — 0.1.0
 - Requirements: Node.js >= 24, git
-- License: private repository (not published)
+- License: MIT
 
 ## Install
 
