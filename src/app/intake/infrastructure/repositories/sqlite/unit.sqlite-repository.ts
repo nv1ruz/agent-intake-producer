@@ -1,4 +1,8 @@
-import type { AgentIntakeFeedCommitment, AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
+import type {
+  AgentIntakeFeedCommitment,
+  AirFeedDocument,
+  AirFeedRecord,
+} from '@nv1ruz/agent-intake-receipt';
 import type {
   ILeasedUnitEntity,
   IUnitRecordEntryEntity,
@@ -11,9 +15,7 @@ import type { Store } from './store.js';
 interface IUnitRecordEntryRow {
   uid: string;
   record_json: string;
-  feed_id: string;
-  root: string;
-  record_count: number;
+  document_json: string;
   batch_created_at: string;
 }
 
@@ -106,16 +108,21 @@ export class UnitSqliteRepository implements IUnitRepository {
   public listUnitRecordEntries(unitId: string): IUnitRecordEntryEntity[] {
     const rows = this.store.db
       .prepare(
-        'select r.uid, r.record_json, b.feed_id, b.root, b.record_count, b.created_at as batch_created_at from unit_records ur join records r on r.uid = ur.record_uid join batches b on b.id = r.batch_id where ur.unit_id = ? order by r.occurred_at, r.uid',
+        'select r.uid, r.record_json, b.document_json, b.created_at as batch_created_at from unit_records ur join records r on r.uid = ur.record_uid join batches b on b.id = r.batch_id where ur.unit_id = ? order by r.occurred_at, r.uid',
       )
       .all(unitId) as unknown as IUnitRecordEntryRow[];
     return rows.map((row) => {
+      // El commitment se deriva del documento validado al ingestar: reconstruirlo
+      // con constantes locales derivaría en silencio si el contrato cambia.
+      const document = JSON.parse(row.document_json) as AirFeedDocument;
       const feedCommitment: AgentIntakeFeedCommitment = {
-        feed_id: row.feed_id,
-        algorithm: 'sha256',
-        root: row.root,
-        construction: 'air-feed-merkle/v1',
-        record_count: row.record_count,
+        feed_id: document.feed_id,
+        algorithm: document.commitment.algorithm,
+        root: document.commitment.root,
+        ...(document.commitment.construction
+          ? { construction: document.commitment.construction }
+          : {}),
+        record_count: document.record_count,
         committed_at: row.batch_created_at,
       };
       return {
