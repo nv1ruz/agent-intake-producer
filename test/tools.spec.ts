@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Identity } from '../src/auth.js';
-import { canUse, visibleTools } from '../src/tools/catalog.js';
-import { fail, ok, runTool } from '../src/tools/envelope.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  canUse,
+  visibleTools,
+} from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-catalog.js';
+import {
+  fail,
+  ok,
+  runTool,
+} from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-handlers.js';
 
 describe('tool catalog', () => {
   it('shows each role only its tools', () => {
@@ -35,13 +42,13 @@ describe('envelope', () => {
   });
 
   it('runs a tool handler for an allowed role', async () => {
-    const identity: Identity = { id: 'w1', type: 'agent', role: 'worker' };
+    const identity: IIdentityEntity = { id: 'w1', type: 'agent', role: 'worker' };
     const result = await runTool(identity, 'unit_take', () => ok({ unit: null }));
     expect(result).toEqual({ ok: true, unit: null });
   });
 
   it('rejects a tool outside the role without calling the handler', async () => {
-    const identity: Identity = { id: 'w1', type: 'agent', role: 'worker' };
+    const identity: IIdentityEntity = { id: 'w1', type: 'agent', role: 'worker' };
     const handler = vi.fn(() => ok({}));
     const result = await runTool(identity, 'feed_ingest', handler);
     expect(handler).not.toHaveBeenCalled();
@@ -57,7 +64,7 @@ describe('envelope', () => {
   });
 
   it('turns an unexpected handler failure into an internal issue', async () => {
-    const identity: Identity = { id: 'i1', type: 'agent', role: 'ingest' };
+    const identity: IIdentityEntity = { id: 'i1', type: 'agent', role: 'ingest' };
     const result = await runTool(identity, 'feed_ingest', async () => {
       throw new Error('disk on fire');
     });

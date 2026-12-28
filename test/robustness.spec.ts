@@ -4,28 +4,31 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../src/auth.js';
-import { generateSigningKey } from '../src/cli/keygen.js';
-import { openStore, type Store } from '../src/store/db.js';
-import { candidateDecide } from '../src/tools/candidate_decide.js';
-import { candidateList } from '../src/tools/candidate_list.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
-import { createUnitSubmit } from '../src/tools/unit_submit.js';
-import { unitTake } from '../src/tools/unit_take.js';
+import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
+import type { IUnitSubmitResultInputDto } from '../src/app/intake/domain/dtos/index.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import { generateSigningKey } from '../src/app/intake/infrastructure/driving-adapters/cli/index.js';
+import {
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus } from '../src/common/interfaces/index.js';
 import { makeSigner } from './helpers/air.js';
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
-const humanOne: Identity = { id: 'human-1', type: 'human', role: 'human' };
-const humanTwo: Identity = { id: 'human-2', type: 'human', role: 'human' };
-const readerIdentity: Identity = { id: 'ops-reader', type: 'agent', role: 'reader' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const humanOne: IIdentityEntity = { id: 'human-1', type: 'human', role: 'human' };
+const humanTwo: IIdentityEntity = { id: 'human-2', type: 'human', role: 'human' };
+const readerIdentity: IIdentityEntity = { id: 'ops-reader', type: 'agent', role: 'reader' };
 
 const { signer } = makeSigner();
 
 let store: Store;
+let module: IntakeModule;
 
 beforeAll(() => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-robust-')), 'store.sqlite'));
+  module = createIntakeModule({ store, signer });
 });
 
 function rowCount(sql: string, ...params: Array<string | number | null>): number {
@@ -40,7 +43,8 @@ function receiptOf(receiptId: string): AgentIntakeReceipt {
 }
 
 async function ingestOne(sourceId: string, text: string, author = 'discord:4711'): Promise<string> {
-  const result = await feedIngest(store, ingestIdentity, {
+  const result = await module.useCases.ingestFeed.execute({
+    identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
     scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
     records: [
@@ -54,12 +58,13 @@ async function ingestOne(sourceId: string, text: string, author = 'discord:4711'
       },
     ],
   });
-  if (!result.ok) throw new Error('ingest failed');
-  const taken = await unitTake(store, workerIdentity, {});
-  if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-  const uid = taken.unit.records[0]?.uid;
+  if (result.status !== EProcessStatus.SUCCESS) throw new Error('ingest failed');
+  const taken = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+  if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+    throw new Error('take failed');
+  const uid = taken.data.unit.records[0]?.uid;
   if (!uid) throw new Error('no record');
-  return `${taken.lease_token}\u0000${uid}`;
+  return `${taken.data.lease_token}\u0000${uid}`;
 }
 
 function leaseAndUid(packed: string): { lease: string; uid: string } {
@@ -69,27 +74,28 @@ function leaseAndUid(packed: string): { lease: string; uid: string } {
 }
 
 function submitClaim(lease: string, uid: string, statement: string, excerpt: string) {
-  const submit = createUnitSubmit(store, signer);
-  return submit(workerIdentity, {
+  const result: IUnitSubmitResultInputDto = {
+    claims: [
+      {
+        statement,
+        class: 'bug',
+        evidence: [{ record_uid: uid, excerpt }],
+        verdict: 'unclear',
+        findings: [],
+      },
+    ],
+  };
+  return module.useCases.submitUnit.execute({
+    identity: workerIdentity,
     lease_token: lease,
-    result: {
-      claims: [
-        {
-          statement,
-          class: 'bug',
-          evidence: [{ record_uid: uid, excerpt }],
-          verdict: 'unclear',
-          findings: [],
-        },
-      ],
-    },
+    result,
   });
 }
 
 describe('robustness fixes', () => {
   it('deduplicates two claims with the same statement inside one submission', async () => {
-    const submit = createUnitSubmit(store, signer);
-    const ingested = await feedIngest(store, ingestIdentity, {
+    const ingested = await module.useCases.ingestFeed.execute({
+      identity: ingestIdentity,
       source: { system: 'discord', type: 'channel', id: 'soporte' },
       scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
       records: [
@@ -112,26 +118,29 @@ describe('robustness fixes', () => {
         },
       ],
     });
-    expect(ingested.ok).toBe(true);
-    const taken = await unitTake(store, workerIdentity, {});
-    if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-    const [first, second] = taken.unit.records;
+    expect(ingested.status).toBe(EProcessStatus.SUCCESS);
+    const taken = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+    if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+      throw new Error('take failed');
+    const [first, second] = taken.data.unit.records;
+    if (!first || !second) throw new Error('records missing');
 
-    const result = await submit(workerIdentity, {
-      lease_token: taken.lease_token,
+    const result = await module.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      lease_token: taken.data.lease_token,
       result: {
         claims: [
           {
             statement: 'Weekly report misses dates.',
             class: 'bug',
-            evidence: [{ record_uid: first?.uid, excerpt: 'sale sin fechas' }],
+            evidence: [{ record_uid: first.uid, excerpt: 'sale sin fechas' }],
             verdict: 'unclear',
             findings: [],
           },
           {
             statement: 'weekly report misses dates',
             class: 'bug',
-            evidence: [{ record_uid: second?.uid, excerpt: 'sale sin fechas' }],
+            evidence: [{ record_uid: second.uid, excerpt: 'sale sin fechas' }],
             verdict: 'unclear',
             findings: [],
           },
@@ -139,10 +148,10 @@ describe('robustness fixes', () => {
       },
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts).toHaveLength(2);
-    const [candidateReceipt, duplicateReceipt] = result.receipts;
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts).toHaveLength(2);
+    const [candidateReceipt, duplicateReceipt] = result.data?.receipts ?? [];
     if (!candidateReceipt || !duplicateReceipt) return;
 
     const duplicate = receiptOf(duplicateReceipt.receipt_id);
@@ -157,9 +166,9 @@ describe('robustness fixes', () => {
       ),
     ).toBe(1);
 
-    const listed = await candidateList(store, readerIdentity, {});
-    if (!listed.ok) return;
-    const candidate = listed.candidates.find(
+    const listed = await module.useCases.listCandidates.execute({ identity: readerIdentity });
+    if (listed.status !== EProcessStatus.SUCCESS) return;
+    const candidate = listed.data?.candidates.find(
       (item) => item.receipt_id === candidateReceipt.receipt_id,
     );
     expect(candidate?.mentions).toBe(2);
@@ -173,11 +182,13 @@ describe('robustness fixes', () => {
       submitClaim(a.lease, a.uid, 'Quick save fails.', 'falla el guardado'),
       submitClaim(b.lease, b.uid, 'Quick save fails.', 'falla el guardado'),
     ]);
-    expect(first.ok && second.ok).toBe(true);
-    if (!first.ok || !second.ok) return;
+    expect(
+      first.status === EProcessStatus.SUCCESS && second.status === EProcessStatus.SUCCESS,
+    ).toBe(true);
+    if (first.status !== EProcessStatus.SUCCESS || second.status !== EProcessStatus.SUCCESS) return;
 
-    const firstId = first.receipts[0]?.receipt_id;
-    const secondId = second.receipts[0]?.receipt_id;
+    const firstId = first.data?.receipts[0]?.receipt_id;
+    const secondId = second.data?.receipts[0]?.receipt_id;
     if (!firstId || !secondId) return;
     const receipts = [receiptOf(firstId), receiptOf(secondId)];
     const dispositions = receipts.map((receipt) => receipt.outcome.disposition).sort();
@@ -197,21 +208,29 @@ describe('robustness fixes', () => {
       'Login breaks on Safari.',
       'no carga en safari',
     );
-    if (!submitted.ok) throw new Error('submit failed');
-    const receiptId = submitted.receipts[0]?.receipt_id;
+    if (submitted.status !== EProcessStatus.SUCCESS) throw new Error('submit failed');
+    const receiptId = submitted.data?.receipts[0]?.receipt_id;
     if (!receiptId) throw new Error('no receipt');
 
     const [one, two] = await Promise.all([
-      candidateDecide(store, signer, humanOne, { receipt_id: receiptId, decision: 'accepted' }),
-      candidateDecide(store, signer, humanTwo, { receipt_id: receiptId, decision: 'rejected' }),
+      module.useCases.decideCandidate.execute({
+        identity: humanOne,
+        receipt_id: receiptId,
+        decision: 'accepted',
+      }),
+      module.useCases.decideCandidate.execute({
+        identity: humanTwo,
+        receipt_id: receiptId,
+        decision: 'rejected',
+      }),
     ]);
 
     const outcomes = [one, two];
-    expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(1);
-    const rejected = outcomes.find((outcome) => !outcome.ok);
-    expect(rejected?.ok).toBe(false);
-    if (rejected && !rejected.ok) {
-      expect(rejected.issues[0]?.code).toBe('candidate.already_decided');
+    expect(outcomes.filter((outcome) => outcome.status === EProcessStatus.SUCCESS)).toHaveLength(1);
+    const rejected = outcomes.find((outcome) => outcome.status !== EProcessStatus.SUCCESS);
+    expect(rejected?.status === EProcessStatus.SUCCESS).toBe(false);
+    if (rejected && rejected.status === EProcessStatus.INVALID) {
+      expect(rejected.issues?.[0]?.code).toBe('candidate.already_decided');
     }
     expect(
       rowCount('select count(*) as n from receipts where parent_receipt_id = ?', receiptId),
@@ -231,10 +250,12 @@ describe('robustness fixes', () => {
     const local = openStore(
       join(mkdtempSync(join(tmpdir(), 'producer-robust-ref-')), 'store.sqlite'),
     );
+    const localModule = createIntakeModule({ store: local, signer });
     local.db
       .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
       .run('nv1-ai', repo, 'main', new Date().toISOString());
-    await feedIngest(local, ingestIdentity, {
+    await localModule.useCases.ingestFeed.execute({
+      identity: ingestIdentity,
       source: { system: 'discord', type: 'channel', id: 'soporte' },
       scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
       records: [
@@ -248,17 +269,20 @@ describe('robustness fixes', () => {
         },
       ],
     });
-    const taken = await unitTake(local, workerIdentity, {});
-    if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-    const submit = createUnitSubmit(local, signer);
-    const submitted = await submit(workerIdentity, {
-      lease_token: taken.lease_token,
+    const taken = await localModule.useCases.takeUnit.execute({ identity: workerIdentity });
+    if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+      throw new Error('take failed');
+    const recordUid = taken.data.unit.records[0]?.uid;
+    if (!recordUid) throw new Error('no record');
+    const submitted = await localModule.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      lease_token: taken.data.lease_token,
       result: {
         claims: [
           {
             statement: 'File a does not load.',
             class: 'bug',
-            evidence: [{ record_uid: taken.unit.records[0]?.uid, excerpt: 'no se carga' }],
+            evidence: [{ record_uid: recordUid, excerpt: 'no se carga' }],
             verdict: 'located',
             findings: [
               {
@@ -270,9 +294,9 @@ describe('robustness fixes', () => {
         ],
       },
     });
-    expect(submitted.ok).toBe(true);
-    if (!submitted.ok) return;
-    const receiptId = submitted.receipts[0]?.receipt_id;
+    expect(submitted.status).toBe(EProcessStatus.SUCCESS);
+    if (submitted.status !== EProcessStatus.SUCCESS) return;
+    const receiptId = submitted.data?.receipts[0]?.receipt_id;
     if (!receiptId) return;
     const stored = local.db
       .prepare('select receipt_json from receipts where receipt_id = ?')

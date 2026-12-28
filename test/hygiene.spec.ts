@@ -3,18 +3,19 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadSignerFromEnv } from '../src/air/signer.js';
-import type { Identity } from '../src/auth.js';
-import { logEvent, setLogSink } from '../src/log.js';
-import { openStore } from '../src/store/db.js';
-import { candidateDecide } from '../src/tools/candidate_decide.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
-import { createUnitSubmit } from '../src/tools/unit_submit.js';
-import { unitTake } from '../src/tools/unit_take.js';
+import { createIntakeModule } from '../src/app/intake/composition-root.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  loadSignerFromEnv,
+  logEvent,
+  setLogSink,
+} from '../src/app/intake/infrastructure/external-services/index.js';
+import { openStore } from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus } from '../src/common/interfaces/index.js';
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
-const humanIdentity: Identity = { id: 'nv1ruz', type: 'human', role: 'human' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const humanIdentity: IIdentityEntity = { id: 'nv1ruz', type: 'human', role: 'human' };
 
 function makePrivateKeyPem(): { pem: string; publicKey: string } {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -45,8 +46,10 @@ describe('secret hygiene', () => {
 
       const storePath = join(dir, 'store.sqlite');
       const store = openStore(storePath);
+      const module = createIntakeModule({ store, signer });
 
-      const ingested = await feedIngest(store, ingestIdentity, {
+      const ingested = await module.useCases.ingestFeed.execute({
+        identity: ingestIdentity,
         source: { system: 'discord', type: 'channel', id: 'soporte' },
         scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
         records: [
@@ -60,35 +63,39 @@ describe('secret hygiene', () => {
           },
         ],
       });
-      expect(ingested.ok).toBe(true);
+      expect(ingested.status).toBe(EProcessStatus.SUCCESS);
 
-      const taken = await unitTake(store, workerIdentity, {});
-      if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-      const submit = createUnitSubmit(store, signer);
-      const submitted = await submit(workerIdentity, {
-        lease_token: taken.lease_token,
+      const taken = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+      if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+        throw new Error('take failed');
+      const recordUid = taken.data.unit.records[0]?.uid;
+      if (!recordUid) throw new Error('no record');
+      const submitted = await module.useCases.submitUnit.execute({
+        identity: workerIdentity,
+        lease_token: taken.data.lease_token,
         result: {
           claims: [
             {
               statement: 'The report ships without dates.',
               class: 'bug',
-              evidence: [{ record_uid: taken.unit.records[0]?.uid, excerpt: 'sin fechas' }],
+              evidence: [{ record_uid: recordUid, excerpt: 'sin fechas' }],
               verdict: 'unclear',
               findings: [],
             },
           ],
         },
       });
-      expect(submitted.ok).toBe(true);
-      if (!submitted.ok) return;
-      const receiptId = submitted.receipts[0]?.receipt_id;
+      expect(submitted.status).toBe(EProcessStatus.SUCCESS);
+      if (submitted.status !== EProcessStatus.SUCCESS) return;
+      const receiptId = submitted.data?.receipts[0]?.receipt_id;
       if (!receiptId) return;
 
-      const decided = await candidateDecide(store, signer, humanIdentity, {
+      const decided = await module.useCases.decideCandidate.execute({
+        identity: humanIdentity,
         receipt_id: receiptId,
         decision: 'accepted',
       });
-      expect(decided.ok).toBe(true);
+      expect(decided.status).toBe(EProcessStatus.SUCCESS);
 
       // A caller logging a secret by accident is redacted by key name and by value.
       logEvent('info', 'debug.secret', { private_key: pem, note: `leaked ${pem}` });

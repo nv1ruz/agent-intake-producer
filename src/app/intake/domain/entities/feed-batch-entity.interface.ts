@@ -1,0 +1,34 @@
+import type { AirFeedDocument, AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
+
+export interface IFeedSourceKeyEntity {
+  system: string;
+  type: string;
+  id: string;
+}
+
+export interface IFeedBatchEntity {
+  id: string;
+  feedId: string;
+  source: unknown;
+  scope: unknown;
+  window: { from: string; to: string };
+  recordCount: number;
+  root: string;
+  document: AirFeedDocument;
+  createdAt: string;
+}
+
+export interface IFeedRecordEntity {
+  uid: string;
+  recordId: string;
+  sourceSystem: string;
+  sourceType: string;
+  sourceId: string;
+  containerSystem: string | null;
+  containerType: string | null;
+  containerId: string | null;
+  occurredAt: string;
+  text: string;
+  record: AirFeedRecord;
+  createdAt: string;
+}

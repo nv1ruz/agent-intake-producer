@@ -8,20 +8,26 @@ import {
   verifyAgentIntakeReceiptIntegrity,
 } from '@nv1ruz/agent-intake-receipt';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../src/auth.js';
-import { openStore, type Store } from '../src/store/db.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
-import { createUnitSubmit } from '../src/tools/unit_submit.js';
-import { unitTake } from '../src/tools/unit_take.js';
+import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
+import type {
+  IUnitSubmitResultDto,
+  IUnitSubmitResultInputDto,
+} from '../src/app/intake/domain/dtos/index.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus, type IProcessResponse } from '../src/common/interfaces/index.js';
 import { airVerify, makeSigner } from './helpers/air.js';
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
 
 const { signer, publicKey } = makeSigner();
 
 let store: Store;
-let unitTakeResult: Awaited<ReturnType<typeof unitTake>>;
+let module: IntakeModule;
 let lease: string;
 let recordUids: string[];
 
@@ -37,7 +43,10 @@ function baseRecord(id: string, occurred_at: string, extra: Record<string, unkno
   };
 }
 
-let submit: ReturnType<typeof createUnitSubmit>;
+let submit: (
+  identity: IIdentityEntity,
+  input: { lease_token: string; result: IUnitSubmitResultInputDto },
+) => Promise<IProcessResponse<IUnitSubmitResultDto>>;
 
 beforeAll(async () => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-submit-')), 'store.sqlite'));
@@ -45,7 +54,9 @@ beforeAll(async () => {
     .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
     .run('nv1-ai', '/repos/nv1-ai', 'main', new Date().toISOString());
 
-  const ingest = await feedIngest(store, ingestIdentity, {
+  module = createIntakeModule({ store, signer });
+  const ingest = await module.useCases.ingestFeed.execute({
+    identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
     scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
     records: [
@@ -59,24 +70,36 @@ beforeAll(async () => {
       }),
     ],
   });
-  expect(ingest.ok).toBe(true);
+  expect(ingest.status).toBe(EProcessStatus.SUCCESS);
 
-  submit = createUnitSubmit(store, signer);
+  submit = (identity, input) =>
+    module.useCases.submitUnit.execute({
+      identity,
+      lease_token: input.lease_token,
+      result: input.result,
+    });
 
-  unitTakeResult = await unitTake(store, workerIdentity, { lease_seconds: 600 });
-  expect(unitTakeResult.ok).toBe(true);
-  if (!unitTakeResult.ok || !unitTakeResult.lease_token || !unitTakeResult.unit) {
+  const unitTakeResult = await module.useCases.takeUnit.execute({
+    identity: workerIdentity,
+    lease_seconds: 600,
+  });
+  expect(unitTakeResult.status).toBe(EProcessStatus.SUCCESS);
+  if (
+    unitTakeResult.status !== EProcessStatus.SUCCESS ||
+    !unitTakeResult.data?.lease_token ||
+    !unitTakeResult.data.unit
+  ) {
     throw new Error('unit_take failed in setup');
   }
-  lease = unitTakeResult.lease_token;
-  recordUids = unitTakeResult.unit.records.map((r) => r.uid);
+  lease = unitTakeResult.data.lease_token;
+  recordUids = unitTakeResult.data.unit.records.map((r) => r.uid);
 });
 
 function claimInput(
   excerpt: string,
   uid: string,
   statement = 'The weekly PDF report ships without dates.',
-) {
+): { lease_token: string; result: IUnitSubmitResultInputDto } {
   return {
     lease_token: lease,
     result: {
@@ -115,33 +138,35 @@ describe('unit_submit', () => {
       claimInput('no esta en el mensaje', recordUids[0] as string),
     );
 
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues[0]?.code).toBe('evidence.excerpt_not_literal');
+    expect(result.status).toBe(EProcessStatus.INVALID);
+    if (result.status !== EProcessStatus.INVALID) return;
+    expect(result.issues?.[0]?.code).toBe('evidence.excerpt_not_literal');
     expect(store.db.prepare('select count(*) as n from receipts').get()).toMatchObject({ n: 0 });
     expect(store.db.prepare('select status from units').get()).toMatchObject({ status: 'leased' });
   });
 
   it('rejects a record outside the unit and a bad lease', async () => {
     const notInUnit = await submit(workerIdentity, claimInput('me pasa lo mismo', 'not-a-uid'));
-    expect(notInUnit.ok).toBe(false);
-    if (!notInUnit.ok) expect(notInUnit.issues[0]?.code).toBe('evidence.record_not_in_unit');
+    expect(notInUnit.status).toBe(EProcessStatus.INVALID);
+    if (notInUnit.status === EProcessStatus.INVALID)
+      expect(notInUnit.issues?.[0]?.code).toBe('evidence.record_not_in_unit');
 
     const badLease = await submit(workerIdentity, {
       ...claimInput('me pasa lo mismo', recordUids[1] as string),
       lease_token: 'nope',
     });
-    expect(badLease.ok).toBe(false);
-    if (!badLease.ok) expect(badLease.issues[0]?.code).toBe('lease.invalid');
+    expect(badLease.status).toBe(EProcessStatus.INVALID);
+    if (badLease.status === EProcessStatus.INVALID)
+      expect(badLease.issues?.[0]?.code).toBe('lease.invalid');
   });
 
   it('emits a cited, signed receipt that passes air-verify --strict', async () => {
     const result = await submit(workerIdentity, claimInput('sin fechas', recordUids[0] as string));
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts).toHaveLength(1);
-    const emitted = result.receipts[0];
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts).toHaveLength(1);
+    const emitted = result.data?.receipts[0];
     if (!emitted) return;
     expect(emitted.claim_level).toBe('cited');
 
@@ -195,22 +220,25 @@ describe('unit_submit', () => {
   it('emits a noise receipt for a unit with no actionable claim', async () => {
     const setup = await (async () => {
       const fresh = openStore(join(mkdtempSync(join(tmpdir(), 'producer-noise-')), 'store.sqlite'));
-      const ingest = await feedIngest(fresh, ingestIdentity, {
+      const freshModule = createIntakeModule({ store: fresh, signer });
+      const ingest = await freshModule.useCases.ingestFeed.execute({
+        identity: ingestIdentity,
         source: { system: 'discord', type: 'channel', id: 'soporte' },
         scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
         records: [
           baseRecord('q1', '2026-03-09T16:40:00Z', { text: 'che, como exporto un reporte a PDF?' }),
         ],
       });
-      expect(ingest.ok).toBe(true);
-      const taken = await unitTake(fresh, workerIdentity, {});
-      if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-      return { fresh, taken };
+      expect(ingest.status).toBe(EProcessStatus.SUCCESS);
+      const taken = await freshModule.useCases.takeUnit.execute({ identity: workerIdentity });
+      if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+        throw new Error('take failed');
+      return { fresh, freshModule, leaseToken: taken.data.lease_token };
     })();
 
-    const noiseSubmit = createUnitSubmit(setup.fresh, signer);
-    const result = await noiseSubmit(workerIdentity, {
-      lease_token: setup.taken.lease_token,
+    const result = await setup.freshModule.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      lease_token: setup.leaseToken,
       result: {
         disposition: 'noise',
         summary: 'Usage question answered in the thread; no work item warranted.',
@@ -219,10 +247,10 @@ describe('unit_submit', () => {
       },
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts).toHaveLength(1);
-    const emittedNoise = result.receipts[0];
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts).toHaveLength(1);
+    const emittedNoise = result.data?.receipts[0];
     if (!emittedNoise) return;
     const receipt = await storedReceipt(emittedNoise.receipt_id, setup.fresh);
     expect(receipt.outcome).toMatchObject({ disposition: 'noise' });
@@ -234,7 +262,9 @@ describe('unit_submit', () => {
 
   it('emits one receipt per claim', async () => {
     const fresh = openStore(join(mkdtempSync(join(tmpdir(), 'producer-multi-')), 'store.sqlite'));
-    const ingest = await feedIngest(fresh, ingestIdentity, {
+    const freshModule = createIntakeModule({ store: fresh, signer });
+    const ingest = await freshModule.useCases.ingestFeed.execute({
+      identity: ingestIdentity,
       source: { system: 'discord', type: 'channel', id: 'soporte' },
       scope: { project: { system: 'git', type: 'repository', id: 'nv1-ai' } },
       records: [
@@ -243,16 +273,17 @@ describe('unit_submit', () => {
         }),
       ],
     });
-    expect(ingest.ok).toBe(true);
-    const taken = await unitTake(fresh, workerIdentity, {});
-    if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
+    expect(ingest.status).toBe(EProcessStatus.SUCCESS);
+    const taken = await freshModule.useCases.takeUnit.execute({ identity: workerIdentity });
+    if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+      throw new Error('take failed');
 
-    const multi = createUnitSubmit(fresh, signer);
-    const record = taken.unit.records[0];
+    const record = taken.data.unit.records[0];
     if (!record) throw new Error('no record in unit');
     const uid = record.uid;
-    const result = await multi(workerIdentity, {
-      lease_token: taken.lease_token,
+    const result = await freshModule.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      lease_token: taken.data.lease_token,
       result: {
         claims: [
           {
@@ -273,11 +304,11 @@ describe('unit_submit', () => {
       },
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts).toHaveLength(2);
-    expect(new Set(result.receipts.map((r) => r.receipt_id)).size).toBe(2);
-    for (const emitted of result.receipts) {
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts).toHaveLength(2);
+    expect(new Set(result.data?.receipts.map((r) => r.receipt_id)).size).toBe(2);
+    for (const emitted of result.data?.receipts ?? []) {
       const receipt = await storedReceipt(emitted.receipt_id, fresh);
       const verified = airVerify(receipt, publicKey);
       expect(verified.status, verified.output).toBe(0);
@@ -286,8 +317,8 @@ describe('unit_submit', () => {
 
   it('forbids identities outside the worker role', async () => {
     const result = await submit(ingestIdentity, claimInput('sin fechas', recordUids[0] as string));
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues[0]?.code).toBe('auth.forbidden');
+    expect(result.status).toBe(EProcessStatus.INVALID);
+    if (result.status !== EProcessStatus.INVALID) return;
+    expect(result.issues?.[0]?.code).toBe('auth.forbidden');
   });
 });

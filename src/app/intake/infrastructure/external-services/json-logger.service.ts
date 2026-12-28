@@ -1,0 +1,66 @@
+import type { ILogger, LogLevel } from '../../domain/services/logger.interface.js';
+
+export type LogSink = (line: string) => void;
+
+const secrets = new Set<string>();
+
+const SENSITIVE_KEY =
+  /(private|secret|signing|passphrase|password|token|authorization|api[_-]?key|credential)/i;
+
+let sink: LogSink = (line) => {
+  process.stdout.write(`${line}\n`);
+};
+
+export function setLogSink(next: LogSink): void {
+  sink = next;
+}
+
+/** Registers a secret value (and each non-trivial line of it) for redaction. */
+export function registerSecret(value: string): void {
+  if (value.length < 8) return;
+  secrets.add(value);
+  for (const line of value.split(/\r?\n/)) {
+    if (line.length >= 8) secrets.add(line);
+  }
+}
+
+export function redactText(text: string): string {
+  let output = text;
+  for (const secret of secrets) {
+    if (output.includes(secret)) {
+      output = output.split(secret).join('[REDACTED]');
+    }
+  }
+  return output;
+}
+
+export function redactValue(value: unknown, depth = 0): unknown {
+  if (depth > 8) return '[TRUNCATED]';
+  if (typeof value === 'string') return redactText(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, depth + 1));
+
+  const output: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    output[key] =
+      SENSITIVE_KEY.test(key) && item !== null && item !== undefined
+        ? '[REDACTED]'
+        : redactValue(item, depth + 1);
+  }
+  return output;
+}
+
+export function logEvent(
+  level: LogLevel,
+  event: string,
+  fields: Record<string, unknown> = {},
+): void {
+  const entry = redactValue({ ts: new Date().toISOString(), level, event, ...fields });
+  sink(JSON.stringify(entry));
+}
+
+export class JsonLoggerService implements ILogger {
+  public event(level: LogLevel, event: string, fields: Record<string, unknown> = {}): void {
+    logEvent(level, event, fields);
+  }
+}

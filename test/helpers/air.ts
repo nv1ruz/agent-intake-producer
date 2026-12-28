@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ReceiptSigner } from '../../src/air/signer.js';
+import { Ed25519ReceiptSigner } from '../../src/app/intake/infrastructure/external-services/ed25519-receipt-signer.service.js';
 
 const AIR_VERIFY_BIN = fileURLToPath(
   new URL('../../node_modules/.bin/air-verify', import.meta.url),
@@ -13,12 +13,12 @@ const AIR_VERIFY_BIN = fileURLToPath(
 export function makeSigner(
   keyId = 'test-key-1',
   id = 'intake-producer@test',
-): { signer: ReceiptSigner; publicKey: string } {
+): { signer: Ed25519ReceiptSigner; publicKey: string } {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const spki = publicKey.export({ format: 'der', type: 'spki' });
   const raw = spki.subarray(spki.length - 32);
   return {
-    signer: { keyId, signer: { type: 'agent', id }, privateKey },
+    signer: new Ed25519ReceiptSigner({ keyId, signer: { type: 'agent', id }, privateKey }),
     publicKey: Buffer.from(raw).toString('base64url'),
   };
 }

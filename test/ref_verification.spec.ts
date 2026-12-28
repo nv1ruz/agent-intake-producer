@@ -4,16 +4,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { describe, expect, it } from 'vitest';
-import { composeClaimReceipt, REF_CHECKER_ACTOR } from '../src/air/compose.js';
-import type { Identity } from '../src/auth.js';
-import { openStore, type Store } from '../src/store/db.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
-import { createUnitSubmit } from '../src/tools/unit_submit.js';
-import { unitTake } from '../src/tools/unit_take.js';
+import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
+import type { IUnitSubmitResultInputDto } from '../src/app/intake/domain/dtos/index.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  REF_CHECKER_ACTOR,
+  ReceiptComposerService,
+} from '../src/app/intake/domain/services/index.js';
+import {
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus } from '../src/common/interfaces/index.js';
 import { airVerify, makeSigner } from './helpers/air.js';
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
 
 const { signer, publicKey } = makeSigner();
 
@@ -40,8 +46,9 @@ function setupStore(projectId: string, projectRepo: string | null): Store {
   return store;
 }
 
-async function takeLeasedUnit(store: Store, projectId: string) {
-  const ingest = await feedIngest(store, ingestIdentity, {
+async function takeLeasedUnit(module: IntakeModule, projectId: string) {
+  const ingest = await module.useCases.ingestFeed.execute({
+    identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
     scope: { project: { system: 'git', type: 'repository', id: projectId } },
     records: [
@@ -64,15 +71,20 @@ async function takeLeasedUnit(store: Store, projectId: string) {
       },
     ],
   });
-  expect(ingest.ok).toBe(true);
-  const taken = await unitTake(store, workerIdentity, {});
-  if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-  const uids = taken.unit.records.map((record) => record.uid);
+  expect(ingest.status).toBe(EProcessStatus.SUCCESS);
+  const taken = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+  if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+    throw new Error('take failed');
+  const uids = taken.data.unit.records.map((record) => record.uid);
   if (uids.length !== 2) throw new Error('expected two records in the unit');
-  return { lease: taken.lease_token, recordUids: uids as [string, string] };
+  return { lease: taken.data.lease_token, recordUids: uids as [string, string] };
 }
 
-function claim(lease: string, recordUids: [string, string], ref: Record<string, unknown>) {
+function claim(
+  lease: string,
+  recordUids: [string, string],
+  ref: Record<string, unknown>,
+): { lease_token: string; result: IUnitSubmitResultInputDto } {
   return {
     lease_token: lease,
     result: {
@@ -87,7 +99,7 @@ function claim(lease: string, recordUids: [string, string], ref: Record<string, 
           verdict: 'located',
           findings: [
             {
-              ref,
+              ref: ref as { system: string; type: string; id: string },
               note: 'The renderer drops the date header when the report is weekly.',
             },
           ],
@@ -108,24 +120,24 @@ describe('ref verification', () => {
   it('grounds a claim when the finding ref exists at the cited commit', async () => {
     const { repo, sha } = makeRepo();
     const store = setupStore('nv1-ai', repo);
-    const { lease, recordUids } = await takeLeasedUnit(store, 'nv1-ai');
+    const module = createIntakeModule({ store, signer });
+    const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
-    const submit = createUnitSubmit(store, signer);
-    const result = await submit(
-      workerIdentity,
-      claim(lease, recordUids, {
+    const result = await module.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      ...claim(lease, recordUids, {
         system: 'git',
         type: 'file',
         id: 'src/reports/pdf.ts',
         version: sha,
       }),
-    );
+    });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts[0]?.claim_level).toBe('grounded');
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts[0]?.claim_level).toBe('grounded');
 
-    const emitted = result.receipts[0];
+    const emitted = result.data?.receipts[0];
     if (!emitted) return;
     const receipt = await receiptOf(store, emitted.receipt_id);
     expect(receipt.verification.status).toBe('passed');
@@ -147,18 +159,18 @@ describe('ref verification', () => {
   it('checks a finding without a version against the project branch head', async () => {
     const { repo, sha } = makeRepo();
     const store = setupStore('nv1-ai', repo);
-    const { lease, recordUids } = await takeLeasedUnit(store, 'nv1-ai');
+    const module = createIntakeModule({ store, signer });
+    const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
-    const submit = createUnitSubmit(store, signer);
-    const result = await submit(
-      workerIdentity,
-      claim(lease, recordUids, { system: 'git', type: 'file', id: 'src/reports/pdf.ts' }),
-    );
+    const result = await module.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      ...claim(lease, recordUids, { system: 'git', type: 'file', id: 'src/reports/pdf.ts' }),
+    });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts[0]?.claim_level).toBe('grounded');
-    const emitted = result.receipts[0];
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts[0]?.claim_level).toBe('grounded');
+    const emitted = result.data?.receipts[0];
     if (!emitted) return;
     const receipt = await receiptOf(store, emitted.receipt_id);
     const refEvidence = receipt.evidence.find((item) => item.kind === 'code_reference');
@@ -172,24 +184,24 @@ describe('ref verification', () => {
   it('does not ground a claim when the ref is missing at the cited commit', async () => {
     const { repo, sha } = makeRepo();
     const store = setupStore('nv1-ai', repo);
-    const { lease, recordUids } = await takeLeasedUnit(store, 'nv1-ai');
+    const module = createIntakeModule({ store, signer });
+    const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
-    const submit = createUnitSubmit(store, signer);
-    const result = await submit(
-      workerIdentity,
-      claim(lease, recordUids, {
+    const result = await module.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      ...claim(lease, recordUids, {
         system: 'git',
         type: 'file',
         id: 'src/reports/missing.ts',
         version: sha,
       }),
-    );
+    });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts[0]?.claim_level).toBe('corroborated');
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts[0]?.claim_level).toBe('corroborated');
 
-    const emitted = result.receipts[0];
+    const emitted = result.data?.receipts[0];
     if (!emitted) return;
     const receipt = await receiptOf(store, emitted.receipt_id);
     expect(receipt.verification.status).toBe('failed');
@@ -203,24 +215,24 @@ describe('ref verification', () => {
 
   it('leaves the claim cited when the project has no configured repo', async () => {
     const store = setupStore('nv1-ai', null);
-    const { lease, recordUids } = await takeLeasedUnit(store, 'nv1-ai');
+    const module = createIntakeModule({ store, signer });
+    const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
-    const submit = createUnitSubmit(store, signer);
-    const result = await submit(
-      workerIdentity,
-      claim(lease, recordUids, {
+    const result = await module.useCases.submitUnit.execute({
+      identity: workerIdentity,
+      ...claim(lease, recordUids, {
         system: 'git',
         type: 'file',
         id: 'src/reports/pdf.ts',
         version: 'a1b2c3d4',
       }),
-    );
+    });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipts[0]?.claim_level).toBe('corroborated');
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipts[0]?.claim_level).toBe('corroborated');
 
-    const emitted = result.receipts[0];
+    const emitted = result.data?.receipts[0];
     if (!emitted) return;
     const receipt = await receiptOf(store, emitted.receipt_id);
     expect(receipt.verification.status).toBe('unverified');
@@ -244,7 +256,8 @@ describe('ref verification', () => {
         record_count: 1,
       },
     };
-    const receipt = composeClaimReceipt({
+    const composer = new ReceiptComposerService(() => 'test-receipt');
+    const receipt = composer.composeClaimReceipt({
       actor: REF_CHECKER_ACTOR,
       unitId: 'u1',
       unitRecords: [entry],

@@ -2,13 +2,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Identity } from '../src/auth.js';
-import { openStore, type Store } from '../src/store/db.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
-import { unitTake } from '../src/tools/unit_take.js';
+import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus } from '../src/common/interfaces/index.js';
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
 
 function tempStore(): Store {
   const store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-units-')), 'store.sqlite'));
@@ -41,9 +44,12 @@ function ingestInput(records: unknown[], project = 'nv1-ai') {
   };
 }
 
-async function ingest(store: Store, records: unknown[], project = 'nv1-ai'): Promise<void> {
-  const result = await feedIngest(store, ingestIdentity, ingestInput(records, project));
-  expect(result.ok).toBe(true);
+async function ingest(module: IntakeModule, records: unknown[], project = 'nv1-ai'): Promise<void> {
+  const result = await module.useCases.ingestFeed.execute({
+    identity: ingestIdentity,
+    ...ingestInput(records, project),
+  });
+  expect(result.status).toBe(EProcessStatus.SUCCESS);
 }
 
 function unitIds(store: Store): string[] {
@@ -65,7 +71,8 @@ function unitRecordIds(store: Store, unitId: string): string[] {
 describe('unit segmentation', () => {
   it('groups records linked by reply_to into one unit', async () => {
     const store = tempStore();
-    await ingest(store, [
+    const module = createIntakeModule({ store });
+    await ingest(module, [
       record('m1', '2026-03-09T14:31:00Z'),
       record('m2', '2026-03-09T15:02:00Z', { links: { reply_to: 'm1' } }),
     ]);
@@ -77,7 +84,8 @@ describe('unit segmentation', () => {
 
   it('groups unlinked records in the same container inside the temporal window', async () => {
     const store = tempStore();
-    await ingest(store, [
+    const module = createIntakeModule({ store });
+    await ingest(module, [
       record('m1', '2026-03-09T10:00:00Z'),
       record('m2', '2026-03-09T10:20:00Z'),
     ]);
@@ -87,7 +95,8 @@ describe('unit segmentation', () => {
 
   it('splits unlinked records when the gap exceeds the window', async () => {
     const store = tempStore();
-    await ingest(store, [
+    const module = createIntakeModule({ store });
+    await ingest(module, [
       record('m1', '2026-03-09T10:00:00Z'),
       record('m2', '2026-03-09T13:00:00Z'),
     ]);
@@ -97,7 +106,8 @@ describe('unit segmentation', () => {
 
   it('splits records from different containers', async () => {
     const store = tempStore();
-    await ingest(store, [
+    const module = createIntakeModule({ store });
+    await ingest(module, [
       record('m1', '2026-03-09T10:00:00Z'),
       record('m2', '2026-03-09T10:01:00Z', {
         container: { system: 'discord', type: 'channel', id: 'otro' },
@@ -111,27 +121,30 @@ describe('unit segmentation', () => {
 describe('unit_take', () => {
   it('leases the oldest unit with its records and registered project', async () => {
     const store = tempStore();
-    await ingest(store, [
+    const module = createIntakeModule({ store });
+    await ingest(module, [
       record('m1', '2026-03-09T14:31:00Z'),
       record('m2', '2026-03-09T15:02:00Z', { links: { reply_to: 'm1' } }),
     ]);
 
     const before = Date.now();
-    const result = await unitTake(store, workerIdentity, {});
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    const result = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const data = result.data;
+    if (!data) return;
 
-    expect(result.unit).not.toBeNull();
-    if (!result.unit) return;
-    expect(result.lease_token).toEqual(expect.any(String));
-    expect(Date.parse(result.expires_at ?? '')).toBeGreaterThan(before);
-    expect(result.unit.project).toEqual({ id: 'nv1-ai', repo: '/repos/nv1-ai', branch: 'main' });
-    expect(result.unit.records.map((r) => r.id)).toEqual(['m1', 'm2']);
-    expect(result.unit.records.every((r) => typeof r.uid === 'string')).toBe(true);
+    expect(data.unit).not.toBeNull();
+    if (!data.unit) return;
+    expect(data.lease_token).toEqual(expect.any(String));
+    expect(Date.parse(data.expires_at ?? '')).toBeGreaterThan(before);
+    expect(data.unit.project).toEqual({ id: 'nv1-ai', repo: '/repos/nv1-ai', branch: 'main' });
+    expect(data.unit.records.map((r) => r.id)).toEqual(['m1', 'm2']);
+    expect(data.unit.records.every((r) => typeof r.uid === 'string')).toBe(true);
 
     const row = store.db
       .prepare('select status, leased_by from units where id = ?')
-      .get(result.unit.id) as {
+      .get(data.unit.id) as {
       status: string;
       leased_by: string;
     };
@@ -140,68 +153,82 @@ describe('unit_take', () => {
 
   it('never hands the same unit to two concurrent takes', async () => {
     const store = tempStore();
-    await ingest(store, [
+    const module = createIntakeModule({ store });
+    await ingest(module, [
       record('m1', '2026-03-09T10:00:00Z'),
       record('m2', '2026-03-09T13:00:00Z'),
     ]);
 
     const [a, b] = await Promise.all([
-      unitTake(store, workerIdentity, {}),
-      unitTake(store, { id: 'worker-2', type: 'agent', role: 'worker' }, {}),
+      module.useCases.takeUnit.execute({ identity: workerIdentity }),
+      module.useCases.takeUnit.execute({
+        identity: { id: 'worker-2', type: 'agent', role: 'worker' },
+      }),
     ]);
-    expect(a.ok && b.ok).toBe(true);
-    if (!a.ok || !b.ok) return;
-    expect(a.unit?.id).toBeTruthy();
-    expect(b.unit?.id).toBeTruthy();
-    expect(a.unit?.id).not.toBe(b.unit?.id);
+    expect(a.status === EProcessStatus.SUCCESS && b.status === EProcessStatus.SUCCESS).toBe(true);
+    if (a.status !== EProcessStatus.SUCCESS || b.status !== EProcessStatus.SUCCESS) return;
+    expect(a.data?.unit?.id).toBeTruthy();
+    expect(b.data?.unit?.id).toBeTruthy();
+    expect(a.data?.unit?.id).not.toBe(b.data?.unit?.id);
   });
 
   it('returns a null unit when nothing is pending', async () => {
     const store = tempStore();
-    await ingest(store, [record('m1', '2026-03-09T10:00:00Z')]);
+    const module = createIntakeModule({ store });
+    await ingest(module, [record('m1', '2026-03-09T10:00:00Z')]);
 
-    const first = await unitTake(store, workerIdentity, {});
-    const second = await unitTake(store, workerIdentity, {});
-    expect(first.ok && first.unit).toBeTruthy();
-    expect(second).toEqual({ ok: true, unit: null, lease_token: null, expires_at: null });
+    const first = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+    const second = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+    expect(first.status === EProcessStatus.SUCCESS && first.data?.unit).toBeTruthy();
+    expect(second.status).toBe(EProcessStatus.SUCCESS);
+    expect(second.data).toEqual({ lease_token: null, expires_at: null, unit: null });
   });
 
   it('returns an expired lease to the pool on the next take', async () => {
     const store = tempStore();
-    await ingest(store, [record('m1', '2026-03-09T10:00:00Z')]);
+    const module = createIntakeModule({ store });
+    await ingest(module, [record('m1', '2026-03-09T10:00:00Z')]);
 
-    const first = await unitTake(store, workerIdentity, { lease_seconds: 60 });
-    expect(first.ok).toBe(true);
-    if (!first.ok || !first.unit) return;
+    const first = await module.useCases.takeUnit.execute({
+      identity: workerIdentity,
+      lease_seconds: 60,
+    });
+    expect(first.status).toBe(EProcessStatus.SUCCESS);
+    if (first.status !== EProcessStatus.SUCCESS || !first.data?.unit) return;
 
     store.db
       .prepare('update units set lease_expires_at = ? where id = ?')
-      .run('2000-01-01T00:00:00.000Z', first.unit.id);
+      .run('2000-01-01T00:00:00.000Z', first.data.unit.id);
 
-    const second = await unitTake(store, workerIdentity, {});
-    expect(second.ok).toBe(true);
-    if (!second.ok || !second.unit) return;
-    expect(second.unit.id).toBe(first.unit.id);
-    expect(second.lease_token).not.toBe(first.lease_token);
+    const second = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+    expect(second.status).toBe(EProcessStatus.SUCCESS);
+    if (second.status !== EProcessStatus.SUCCESS || !second.data?.unit) return;
+    expect(second.data.unit.id).toBe(first.data.unit.id);
+    expect(second.data.lease_token).not.toBe(first.data.lease_token);
   });
 
   it('filters by project', async () => {
     const store = tempStore();
-    await ingest(store, [record('a1', '2026-03-09T10:00:00Z')], 'nv1-ai');
-    await ingest(store, [record('b1', '2026-03-09T10:00:00Z')], 'other');
+    const module = createIntakeModule({ store });
+    await ingest(module, [record('a1', '2026-03-09T10:00:00Z')], 'nv1-ai');
+    await ingest(module, [record('b1', '2026-03-09T10:00:00Z')], 'other');
 
-    const result = await unitTake(store, workerIdentity, { project: 'other' });
-    expect(result.ok).toBe(true);
-    if (!result.ok || !result.unit) return;
-    expect(result.unit.project?.id).toBe('other');
-    expect(result.unit.records.map((r) => r.id)).toEqual(['b1']);
+    const result = await module.useCases.takeUnit.execute({
+      identity: workerIdentity,
+      project: 'other',
+    });
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS || !result.data?.unit) return;
+    expect(result.data.unit.project?.id).toBe('other');
+    expect(result.data.unit.records.map((r) => r.id)).toEqual(['b1']);
   });
 
   it('forbids identities outside the worker role', async () => {
     const store = tempStore();
-    const result = await unitTake(store, ingestIdentity, {});
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues[0]?.code).toBe('auth.forbidden');
+    const module = createIntakeModule({ store });
+    const result = await module.useCases.takeUnit.execute({ identity: ingestIdentity });
+    expect(result.status).toBe(EProcessStatus.INVALID);
+    if (result.status !== EProcessStatus.INVALID) return;
+    expect(result.issues?.[0]?.code).toBe('auth.forbidden');
   });
 });

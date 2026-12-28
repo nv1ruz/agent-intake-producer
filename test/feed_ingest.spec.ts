@@ -8,9 +8,14 @@ import {
   verifyAirFeedCommitment,
 } from '@nv1ruz/agent-intake-receipt/feed';
 import { describe, expect, it } from 'vitest';
-import type { Identity } from '../src/auth.js';
-import { openStore, type Store } from '../src/store/db.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
+import { createIntakeModule } from '../src/app/intake/composition-root.js';
+import type { IFeedIngestPayloadDto } from '../src/app/intake/domain/dtos/index.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus } from '../src/common/interfaces/index.js';
 
 const FIXTURE_FEED = fileURLToPath(
   new URL(
@@ -21,8 +26,15 @@ const FIXTURE_FEED = fileURLToPath(
 
 const fixtureFeed = JSON.parse(readFileSync(FIXTURE_FEED, 'utf8')) as AirFeedDocument;
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
+
+function payloadFor(identity: IIdentityEntity): IFeedIngestPayloadDto {
+  return {
+    identity,
+    ...(input() as unknown as Omit<IFeedIngestPayloadDto, 'identity'>),
+  };
+}
 
 function tempStore(): Store {
   return openStore(join(mkdtempSync(join(tmpdir(), 'producer-feed-')), 'store.sqlite'));
@@ -40,19 +52,22 @@ function count(store: Store, table: string): number {
 describe('feed_ingest', () => {
   it('stores a batch that validates and whose root matches the contract fixture', async () => {
     const store = tempStore();
-    const result = await feedIngest(store, ingestIdentity, input());
+    const module = createIntakeModule({ store });
+    const result = await module.useCases.ingestFeed.execute(payloadFor(ingestIdentity));
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const data = result.data;
+    if (!data) return;
 
-    expect(result.accepted).toBe(2);
-    expect(result.duplicated).toBe(0);
-    expect(result.record_count).toBe(2);
-    expect(result.root).toBe(fixtureFeed.commitment.root);
+    expect(data.accepted).toBe(2);
+    expect(data.duplicated).toBe(0);
+    expect(data.record_count).toBe(2);
+    expect(data.root).toBe(fixtureFeed.commitment.root);
 
     const row = store.db
       .prepare('select document_json from batches where id = ?')
-      .get(result.batch_id) as {
+      .get(data.batch_id) as {
       document_json: string;
     };
     const document = JSON.parse(row.document_json) as AirFeedDocument;
@@ -69,62 +84,74 @@ describe('feed_ingest', () => {
 
   it('is idempotent by record source identity', async () => {
     const store = tempStore();
-    const first = await feedIngest(store, ingestIdentity, input());
-    const second = await feedIngest(store, ingestIdentity, input());
+    const module = createIntakeModule({ store });
+    const payload = payloadFor(ingestIdentity);
+    const first = await module.useCases.ingestFeed.execute(payload);
+    const second = await module.useCases.ingestFeed.execute(payload);
 
-    expect(first.ok).toBe(true);
-    expect(second.ok).toBe(true);
-    if (!second.ok) return;
+    expect(first.status).toBe(EProcessStatus.SUCCESS);
+    expect(second.status).toBe(EProcessStatus.SUCCESS);
+    if (second.status !== EProcessStatus.SUCCESS) return;
+    const data = second.data;
+    if (!data) return;
 
-    expect(second.accepted).toBe(0);
-    expect(second.duplicated).toBe(2);
-    expect(second.batch_id).toBeNull();
+    expect(data.accepted).toBe(0);
+    expect(data.duplicated).toBe(2);
+    expect(data.batch_id).toBeNull();
     expect(count(store, 'batches')).toBe(1);
     expect(count(store, 'records')).toBe(2);
   });
 
   it('counts a repeated source record inside the same call as duplicated', async () => {
     const store = tempStore();
+    const module = createIntakeModule({ store });
     const records = fixtureFeed.records;
-    const result = await feedIngest(store, ingestIdentity, {
+    const result = await module.useCases.ingestFeed.execute({
+      identity: ingestIdentity,
       source: fixtureFeed.source,
       scope: fixtureFeed.scope,
       records: [records[0], { ...records[0], id: 'm1-copy' }],
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.accepted).toBe(1);
-    expect(result.duplicated).toBe(1);
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const data = result.data;
+    if (!data) return;
+    expect(data.accepted).toBe(1);
+    expect(data.duplicated).toBe(1);
     expect(count(store, 'records')).toBe(1);
   });
 
   it('rejects records that break the feed contract without writing state', async () => {
     const store = tempStore();
+    const module = createIntakeModule({ store });
     const { text: _text, ...withoutText } = fixtureFeed.records[0] as unknown as Record<
       string,
       unknown
     >;
-    const result = await feedIngest(store, ingestIdentity, {
+    const result = await module.useCases.ingestFeed.execute({
+      identity: ingestIdentity,
       source: fixtureFeed.source,
       records: [withoutText],
     });
 
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues.length).toBeGreaterThan(0);
-    expect(result.issues[0]?.path?.startsWith('/records/0')).toBe(true);
+    expect(result.status).toBe(EProcessStatus.INVALID);
+    if (result.status !== EProcessStatus.INVALID) return;
+    const issues = result.issues ?? [];
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues[0]?.path?.startsWith('/records/0')).toBe(true);
     expect(count(store, 'batches')).toBe(0);
     expect(count(store, 'records')).toBe(0);
   });
 
   it('forbids identities outside the ingest role', async () => {
     const store = tempStore();
-    const result = await feedIngest(store, workerIdentity, input());
+    const module = createIntakeModule({ store });
+    const result = await module.useCases.ingestFeed.execute(payloadFor(workerIdentity));
 
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues[0]?.code).toBe('auth.forbidden');
+    expect(result.status).toBe(EProcessStatus.INVALID);
+    if (result.status !== EProcessStatus.INVALID) return;
+    expect(result.issues?.[0]?.code).toBe('auth.forbidden');
     expect(count(store, 'batches')).toBe(0);
   });
 });

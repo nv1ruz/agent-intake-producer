@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openStore } from '../src/store/db.js';
+import { openStore } from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
 
 function tempStorePath(): string {
   return join(mkdtempSync(join(tmpdir(), 'producer-store-')), 'store.sqlite');

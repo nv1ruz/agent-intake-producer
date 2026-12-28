@@ -9,10 +9,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { issueToken } from '../src/auth.js';
-import { loadProjectsConfig } from '../src/projects/config.js';
-import { createProducerServer } from '../src/server/mcp.js';
-import { openStore, type Store } from '../src/store/db.js';
+import { createIntakeModule } from '../src/app/intake/composition-root.js';
+import { createProducerServer } from '../src/app/intake/infrastructure/driving-adapters/mcp/index.js';
+import {
+  loadProjectsConfig,
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
 import { airVerify, makeSigner } from './helpers/air.js';
 
 const { signer, publicKey } = makeSigner();
@@ -64,13 +67,20 @@ beforeAll(async () => {
   const { repo, sha } = makeRepo();
   repoSha = sha;
   store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-e2e-')), 'store.sqlite'));
-  loadProjectsConfig(store, { projects: [{ id: 'nv1-ai', repo, branch: 'main' }] });
+  const module = createIntakeModule({ store, signer });
+  loadProjectsConfig(module.repositories.project, {
+    projects: [{ id: 'nv1-ai', repo, branch: 'main' }],
+  });
 
   tokens = {
-    ingest: issueToken(store, { id: 'discord-bot', type: 'agent', role: 'ingest' }),
-    worker: issueToken(store, { id: 'worker-local', type: 'agent', role: 'worker' }),
-    human: issueToken(store, { id: 'nv1ruz', type: 'human', role: 'human' }),
-    reader: issueToken(store, { id: 'ops-reader', type: 'agent', role: 'reader' }),
+    ingest: module.tokenManager.issueToken({ id: 'discord-bot', type: 'agent', role: 'ingest' }),
+    worker: module.tokenManager.issueToken({
+      id: 'worker-local',
+      type: 'agent',
+      role: 'worker',
+    }),
+    human: module.tokenManager.issueToken({ id: 'nv1ruz', type: 'human', role: 'human' }),
+    reader: module.tokenManager.issueToken({ id: 'ops-reader', type: 'agent', role: 'reader' }),
   };
 
   server = createProducerServer({ store, signer });

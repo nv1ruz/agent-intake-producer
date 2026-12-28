@@ -4,26 +4,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { describe, expect, it } from 'vitest';
-import type { Identity } from '../src/auth.js';
-import { openStore, type Store } from '../src/store/db.js';
-import { candidateDecide } from '../src/tools/candidate_decide.js';
-import { candidateList } from '../src/tools/candidate_list.js';
-import { feedIngest } from '../src/tools/feed_ingest.js';
-import { receiptGet } from '../src/tools/receipt_get.js';
-import { createUnitSubmit } from '../src/tools/unit_submit.js';
-import { unitTake } from '../src/tools/unit_take.js';
+import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
+import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
+import {
+  openStore,
+  type Store,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import { EProcessStatus } from '../src/common/interfaces/index.js';
 import { airVerify, makeSigner } from './helpers/air.js';
 
-const ingestIdentity: Identity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
-const workerIdentity: Identity = { id: 'worker-1', type: 'agent', role: 'worker' };
-const humanIdentity: Identity = { id: 'nv1ruz', type: 'human', role: 'human' };
-const readerIdentity: Identity = { id: 'ops-reader', type: 'agent', role: 'reader' };
+const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
+const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const humanIdentity: IIdentityEntity = { id: 'nv1ruz', type: 'human', role: 'human' };
+const readerIdentity: IIdentityEntity = { id: 'ops-reader', type: 'agent', role: 'reader' };
 
 const { signer, publicKey } = makeSigner();
 
 interface Case {
   store: Store;
-  submit: ReturnType<typeof createUnitSubmit>;
+  module: IntakeModule;
   receiptId: string;
 }
 
@@ -75,18 +74,21 @@ function evidenceRecords() {
 async function groundedCase(projectId = 'nv1-ai'): Promise<Case> {
   const { repo, sha } = makeRepo();
   const store = newStore(projectId, repo);
-  await feedIngest(store, ingestIdentity, {
+  const module = createIntakeModule({ store, signer });
+  await module.useCases.ingestFeed.execute({
+    identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
     scope: { project: { system: 'git', type: 'repository', id: projectId } },
     records: evidenceRecords(),
   });
-  const taken = await unitTake(store, workerIdentity, {});
-  if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-  const [u1, u2] = taken.unit.records.map((r) => r.uid);
+  const taken = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+  if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+    throw new Error('take failed');
+  const [u1, u2] = taken.data.unit.records.map((r) => r.uid);
   if (!u1 || !u2) throw new Error('records missing');
-  const submit = createUnitSubmit(store, signer);
-  const result = await submit(workerIdentity, {
-    lease_token: taken.lease_token,
+  const result = await module.useCases.submitUnit.execute({
+    identity: workerIdentity,
+    lease_token: taken.data.lease_token,
     result: {
       claims: [
         {
@@ -107,15 +109,18 @@ async function groundedCase(projectId = 'nv1-ai'): Promise<Case> {
       ],
     },
   });
-  if (!result.ok) throw new Error(`submit failed: ${JSON.stringify(result.issues)}`);
-  const receiptId = result.receipts[0]?.receipt_id;
+  if (result.status !== EProcessStatus.SUCCESS)
+    throw new Error(`submit failed: ${JSON.stringify(result.issues)}`);
+  const receiptId = result.data?.receipts[0]?.receipt_id;
   if (!receiptId) throw new Error('no receipt');
-  return { store, submit, receiptId };
+  return { store, module, receiptId };
 }
 
 async function citedCase(projectId = 'otro'): Promise<Case> {
   const store = newStore(projectId, null);
-  await feedIngest(store, ingestIdentity, {
+  const module = createIntakeModule({ store, signer });
+  await module.useCases.ingestFeed.execute({
+    identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
     scope: { project: { system: 'git', type: 'repository', id: projectId } },
     records: [
@@ -129,13 +134,14 @@ async function citedCase(projectId = 'otro'): Promise<Case> {
       },
     ],
   });
-  const taken = await unitTake(store, workerIdentity, {});
-  if (!taken.ok || !taken.lease_token || !taken.unit) throw new Error('take failed');
-  const uid = taken.unit.records[0]?.uid;
+  const taken = await module.useCases.takeUnit.execute({ identity: workerIdentity });
+  if (taken.status !== EProcessStatus.SUCCESS || !taken.data?.lease_token || !taken.data.unit)
+    throw new Error('take failed');
+  const uid = taken.data.unit.records[0]?.uid;
   if (!uid) throw new Error('record missing');
-  const submit = createUnitSubmit(store, signer);
-  const result = await submit(workerIdentity, {
-    lease_token: taken.lease_token,
+  const result = await module.useCases.submitUnit.execute({
+    identity: workerIdentity,
+    lease_token: taken.data.lease_token,
     result: {
       claims: [
         {
@@ -148,10 +154,11 @@ async function citedCase(projectId = 'otro'): Promise<Case> {
       ],
     },
   });
-  if (!result.ok) throw new Error(`submit failed: ${JSON.stringify(result.issues)}`);
-  const receiptId = result.receipts[0]?.receipt_id;
+  if (result.status !== EProcessStatus.SUCCESS)
+    throw new Error(`submit failed: ${JSON.stringify(result.issues)}`);
+  const receiptId = result.data?.receipts[0]?.receipt_id;
   if (!receiptId) throw new Error('no receipt');
-  return { store, submit, receiptId };
+  return { store, module, receiptId };
 }
 
 function row(store: Store, receiptId: string): AgentIntakeReceipt {
@@ -166,11 +173,14 @@ describe('candidate_list', () => {
     const grounded = await groundedCase();
     const cited = await citedCase('otro');
 
-    const result = await candidateList(grounded.store, readerIdentity, {});
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.candidates).toHaveLength(1);
-    expect(result.candidates[0]).toMatchObject({
+    const result = await grounded.module.useCases.listCandidates.execute({
+      identity: readerIdentity,
+    });
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const candidates = result.data?.candidates ?? [];
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
       receipt_id: grounded.receiptId,
       title: 'The weekly PDF report ships without dates.',
       class: 'bug',
@@ -178,37 +188,44 @@ describe('candidate_list', () => {
       claim_level: 'grounded',
       mentions: 1,
     });
-    expect(result.candidates[0]?.evidence).toHaveLength(3);
+    expect(candidates[0]?.evidence).toHaveLength(3);
 
-    const other = await candidateList(cited.store, readerIdentity, {});
-    if (!other.ok) return;
-    expect(other.candidates[0]).toMatchObject({ project: 'otro', claim_level: 'cited' });
+    const other = await cited.module.useCases.listCandidates.execute({ identity: readerIdentity });
+    if (other.status !== EProcessStatus.SUCCESS) return;
+    expect(other.data?.candidates[0]).toMatchObject({ project: 'otro', claim_level: 'cited' });
 
-    const filtered = await candidateList(cited.store, readerIdentity, {
+    const filtered = await cited.module.useCases.listCandidates.execute({
+      identity: readerIdentity,
       project: 'otro',
       class: 'bug',
     });
-    if (!filtered.ok) return;
-    expect(filtered.candidates).toHaveLength(1);
-    const none = await candidateList(cited.store, readerIdentity, { project: 'nv1-ai' });
-    if (!none.ok) return;
-    expect(none.candidates).toHaveLength(0);
+    if (filtered.status !== EProcessStatus.SUCCESS) return;
+    expect(filtered.data?.candidates).toHaveLength(1);
+    const none = await cited.module.useCases.listCandidates.execute({
+      identity: readerIdentity,
+      project: 'nv1-ai',
+    });
+    if (none.status !== EProcessStatus.SUCCESS) return;
+    expect(none.data?.candidates).toHaveLength(0);
   });
 
   it('excludes noise and decided candidates and keeps the original receipt intact', async () => {
     const grounded = await groundedCase();
     const originalBefore = row(grounded.store, grounded.receiptId);
 
-    const decision = await candidateDecide(grounded.store, signer, humanIdentity, {
+    const decision = await grounded.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: grounded.receiptId,
       decision: 'accepted',
       notes: 'Confirmed, worth working on.',
     });
-    expect(decision.ok).toBe(true);
+    expect(decision.status).toBe(EProcessStatus.SUCCESS);
 
-    const listed = await candidateList(grounded.store, readerIdentity, {});
-    if (!listed.ok) return;
-    expect(listed.candidates).toHaveLength(0);
+    const listed = await grounded.module.useCases.listCandidates.execute({
+      identity: readerIdentity,
+    });
+    if (listed.status !== EProcessStatus.SUCCESS) return;
+    expect(listed.data?.candidates).toHaveLength(0);
 
     expect(row(grounded.store, grounded.receiptId)).toEqual(originalBefore);
   });
@@ -217,17 +234,20 @@ describe('candidate_list', () => {
 describe('candidate_decide', () => {
   it('accepts a grounded candidate with a new signed receipt that supersedes the original', async () => {
     const grounded = await groundedCase();
-    const result = await candidateDecide(grounded.store, signer, humanIdentity, {
+    const result = await grounded.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: grounded.receiptId,
       decision: 'accepted',
       notes: 'Confirmed, worth working on.',
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipt.receipt_id).not.toBe(grounded.receiptId);
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const decidedReceipt = result.data?.receipt;
+    if (!decidedReceipt) return;
+    expect(decidedReceipt.receipt_id).not.toBe(grounded.receiptId);
 
-    const decision = row(grounded.store, result.receipt.receipt_id);
+    const decision = row(grounded.store, decidedReceipt.receipt_id);
     const original = row(grounded.store, grounded.receiptId);
     expect(validateAgentIntakeReceipt(decision).ok).toBe(true);
     expect(decision.actor).toMatchObject({ type: 'agent', id: 'intake-producer@test' });
@@ -256,14 +276,17 @@ describe('candidate_decide', () => {
 
   it('records a rejection without raising the claim level', async () => {
     const grounded = await groundedCase();
-    const result = await candidateDecide(grounded.store, signer, humanIdentity, {
+    const result = await grounded.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: grounded.receiptId,
       decision: 'rejected',
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const decision = row(grounded.store, result.receipt.receipt_id);
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const decidedReceipt = result.data?.receipt;
+    if (!decidedReceipt) return;
+    const decision = row(grounded.store, decidedReceipt.receipt_id);
     expect(decision.outcome.acceptance).toMatchObject({ status: 'rejected' });
     expect(decision.outcome.claim_level).toBe('grounded');
     expect(decision.human_interventions[0]).toMatchObject({ kind: 'rejection' });
@@ -273,14 +296,17 @@ describe('candidate_decide', () => {
 
   it('keeps the accepted level honest when the candidate was only cited', async () => {
     const cited = await citedCase('otro');
-    const result = await candidateDecide(cited.store, signer, humanIdentity, {
+    const result = await cited.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: cited.receiptId,
       decision: 'accepted',
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const decision = row(cited.store, result.receipt.receipt_id);
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    const decidedReceipt = result.data?.receipt;
+    if (!decidedReceipt) return;
+    const decision = row(cited.store, decidedReceipt.receipt_id);
     expect(decision.outcome.acceptance).toMatchObject({ status: 'accepted' });
     expect(decision.outcome.claim_level).toBe('cited');
     const verified = airVerify(decision, publicKey);
@@ -290,53 +316,60 @@ describe('candidate_decide', () => {
   it('rejects non-human tokens, unknown receipts, noise and double decisions', async () => {
     const grounded = await groundedCase();
 
-    const byAgent = await candidateDecide(
-      grounded.store,
-      signer,
-      {
+    const byAgent = await grounded.module.useCases.decideCandidate.execute({
+      identity: {
         id: 'worker-1',
         type: 'agent',
         role: 'human',
       },
-      { receipt_id: grounded.receiptId, decision: 'accepted' },
-    );
-    expect(byAgent.ok).toBe(false);
-    if (!byAgent.ok) expect(byAgent.issues[0]?.code).toBe('auth.forbidden');
+      receipt_id: grounded.receiptId,
+      decision: 'accepted',
+    });
+    expect(byAgent.status).toBe(EProcessStatus.INVALID);
+    if (byAgent.status === EProcessStatus.INVALID)
+      expect(byAgent.issues?.[0]?.code).toBe('auth.forbidden');
 
-    const unknown = await candidateDecide(grounded.store, signer, humanIdentity, {
+    const unknown = await grounded.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: 'does-not-exist',
       decision: 'accepted',
     });
-    expect(unknown.ok).toBe(false);
-    if (!unknown.ok) expect(unknown.issues[0]?.code).toBe('candidate.not_found');
+    expect(unknown.status).toBe(EProcessStatus.INVALID);
+    if (unknown.status === EProcessStatus.INVALID)
+      expect(unknown.issues?.[0]?.code).toBe('candidate.not_found');
 
-    const first = await candidateDecide(grounded.store, signer, humanIdentity, {
+    const first = await grounded.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: grounded.receiptId,
       decision: 'accepted',
     });
-    expect(first.ok).toBe(true);
-    const second = await candidateDecide(grounded.store, signer, humanIdentity, {
+    expect(first.status).toBe(EProcessStatus.SUCCESS);
+    const second = await grounded.module.useCases.decideCandidate.execute({
+      identity: humanIdentity,
       receipt_id: grounded.receiptId,
       decision: 'accepted',
     });
-    expect(second.ok).toBe(false);
-    if (!second.ok) expect(second.issues[0]?.code).toBe('candidate.already_decided');
+    expect(second.status).toBe(EProcessStatus.INVALID);
+    if (second.status === EProcessStatus.INVALID)
+      expect(second.issues?.[0]?.code).toBe('candidate.already_decided');
   });
 });
 
 describe('receipt_get', () => {
   it('returns a stored receipt to the reader role', async () => {
     const grounded = await groundedCase();
-    const result = await receiptGet(grounded.store, readerIdentity, {
+    const result = await grounded.module.useCases.getReceipt.execute({
+      identity: readerIdentity,
       receipt_id: grounded.receiptId,
     });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.receipt.receipt_id).toBe(grounded.receiptId);
+    expect(result.status).toBe(EProcessStatus.SUCCESS);
+    if (result.status !== EProcessStatus.SUCCESS) return;
+    expect(result.data?.receipt.receipt_id).toBe(grounded.receiptId);
 
-    const denied = await receiptGet(grounded.store, workerIdentity, {
+    const denied = await grounded.module.useCases.getReceipt.execute({
+      identity: workerIdentity,
       receipt_id: grounded.receiptId,
     });
-    expect(denied.ok).toBe(false);
+    expect(denied.status).toBe(EProcessStatus.INVALID);
   });
 });

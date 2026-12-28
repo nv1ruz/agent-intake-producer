@@ -2,8 +2,8 @@ import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadSignerFromEnv } from '../src/air/signer.js';
-import { generateSigningKey } from '../src/cli/keygen.js';
+import { generateSigningKey } from '../src/app/intake/infrastructure/driving-adapters/cli/index.js';
+import { loadSignerFromEnv } from '../src/app/intake/infrastructure/external-services/index.js';
 
 describe('keygen', () => {
   it('writes a 0600 signing key that loads from the environment', () => {
