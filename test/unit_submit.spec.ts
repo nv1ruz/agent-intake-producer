@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
 import {
   type AgentIntakeReceipt,
   createAgentIntakeKeyResolver,
@@ -31,7 +32,11 @@ let module: IntakeModule;
 let lease: string;
 let recordUids: string[];
 
-function baseRecord(id: string, occurred_at: string, extra: Record<string, unknown> = {}) {
+function baseRecord(
+  id: string,
+  occurred_at: string,
+  extra: Record<string, unknown> = {},
+): AirFeedRecord {
   return {
     id,
     source: { system: 'discord', type: 'message', id: `src-${id}` },
@@ -40,7 +45,7 @@ function baseRecord(id: string, occurred_at: string, extra: Record<string, unkno
     occurred_at,
     text: `text of ${id}`,
     ...extra,
-  };
+  } as AirFeedRecord;
 }
 
 let submit: (

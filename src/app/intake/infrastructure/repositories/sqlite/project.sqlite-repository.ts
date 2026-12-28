@@ -4,15 +4,15 @@ import type { IProjectEntity } from '../../../domain/entities/index.js';
 import type { IProjectRepository } from '../../../domain/repositories/index.js';
 import type { Store } from './store.js';
 
+const ProjectEntrySchema = z.strictObject({
+  id: z.string().min(1).max(512).regex(/\S/),
+  repo: z.string().min(1).max(4096),
+  branch: z.string().min(1).max(512).regex(/\S/),
+});
+
 const ProjectsFileSchema = z.union([
-  z.array(
-    z.looseObject({ id: z.string().min(1), repo: z.string().min(1), branch: z.string().min(1) }),
-  ),
-  z.looseObject({
-    projects: z.array(
-      z.looseObject({ id: z.string().min(1), repo: z.string().min(1), branch: z.string().min(1) }),
-    ),
-  }),
+  z.array(ProjectEntrySchema).max(1000),
+  z.strictObject({ projects: z.array(ProjectEntrySchema).max(1000) }),
 ]);
 
 export class ProjectSqliteRepository implements IProjectRepository {

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AirFeedDocument } from '@nv1ruz/agent-intake-receipt';
+import type { AirFeedDocument, AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
 import {
   validateAirFeedDocument,
   verifyAirFeedCommitment,
@@ -105,12 +105,13 @@ describe('feed_ingest', () => {
   it('counts a repeated source record inside the same call as duplicated', async () => {
     const store = tempStore();
     const module = createIntakeModule({ store });
-    const records = fixtureFeed.records;
+    const first = fixtureFeed.records[0];
+    if (!first) throw new Error('fixture feed has no records');
     const result = await module.useCases.ingestFeed.execute({
       identity: ingestIdentity,
       source: fixtureFeed.source,
       scope: fixtureFeed.scope,
-      records: [records[0], { ...records[0], id: 'm1-copy' }],
+      records: [first, { ...first, id: 'm1-copy' }],
     });
 
     expect(result.status).toBe(EProcessStatus.SUCCESS);
@@ -132,7 +133,7 @@ describe('feed_ingest', () => {
     const result = await module.useCases.ingestFeed.execute({
       identity: ingestIdentity,
       source: fixtureFeed.source,
-      records: [withoutText],
+      records: [withoutText] as unknown as AirFeedRecord[],
     });
 
     expect(result.status).toBe(EProcessStatus.INVALID);

@@ -2,21 +2,18 @@ import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
 import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
+import { IdSchema, LongStringSchema } from './shared-schemas.js';
 
-const CandidateDecideInputSchema = z.looseObject({
-  receipt_id: z.string().min(1),
+export const CandidateDecideInputSchema = z.strictObject({
+  receipt_id: IdSchema,
   decision: z.enum(['accepted', 'rejected']),
-  notes: z.string().min(1).optional(),
+  notes: LongStringSchema.optional(),
 });
 
 export function createCandidateDecideTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
     description: `Record a human decision (accepted|rejected) on a candidate as a new signed receipt that supersedes it. Requires a human identity. ${ENVELOPE_NOTE}`,
-    inputShape: {
-      receipt_id: z.string(),
-      decision: z.enum(['accepted', 'rejected']),
-      notes: z.string().optional(),
-    },
+    inputShape: CandidateDecideInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'candidate_decide', async () => {
         const parsed = CandidateDecideInputSchema.safeParse(input);

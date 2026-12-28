@@ -125,6 +125,66 @@ describe('MCP producer server', () => {
     }
   });
 
+  it('exposes complete input schemas to the clients', async () => {
+    const ingest = await connect(tokens.ingest);
+    const worker = await connect(tokens.worker);
+    const human = await connect(tokens.human);
+    try {
+      const ingestTools = await ingest.client.listTools();
+      const feedTool = ingestTools.tools.find((tool) => tool.name === 'feed_ingest');
+      const feedSchema = JSON.stringify(feedTool?.inputSchema ?? {});
+      for (const field of [
+        'source',
+        'scope',
+        'records',
+        'occurred_at',
+        'text',
+        'author',
+        'links',
+      ]) {
+        expect(feedSchema, `feed_ingest schema must describe ${field}`).toContain(`"${field}"`);
+      }
+      expect(feedTool?.inputSchema.required).toEqual(expect.arrayContaining(['source', 'records']));
+
+      const workerTools = await worker.client.listTools();
+      const submitTool = workerTools.tools.find((tool) => tool.name === 'unit_submit');
+      const submitSchema = JSON.stringify(submitTool?.inputSchema ?? {});
+      for (const field of [
+        'lease_token',
+        'result',
+        'claims',
+        'statement',
+        'evidence',
+        'record_uid',
+        'excerpt',
+        'verdict',
+        'findings',
+        'disposition',
+        'summary',
+      ]) {
+        expect(submitSchema, `unit_submit schema must describe ${field}`).toContain(`"${field}"`);
+      }
+
+      const humanTools = await human.client.listTools();
+      const listTool = humanTools.tools.find((tool) => tool.name === 'candidate_list');
+      const listSchema = JSON.stringify(listTool?.inputSchema ?? {});
+      expect(listSchema).toContain('"limit"');
+      expect(listSchema).toContain('"maximum"');
+      expect(listSchema).toContain('"project"');
+      const decideTool = humanTools.tools.find((tool) => tool.name === 'candidate_decide');
+      const decideSchema = JSON.stringify(decideTool?.inputSchema ?? {});
+      expect(decideSchema).toContain('"receipt_id"');
+      expect(decideSchema).toContain('"decision"');
+      expect(decideSchema).toContain('"notes"');
+      const statusTool = humanTools.tools.find((tool) => tool.name === 'status');
+      expect(statusTool?.inputSchema.type).toBe('object');
+    } finally {
+      await ingest.close();
+      await worker.close();
+      await human.close();
+    }
+  });
+
   it('runs the full loop: ingest, take, submit, list, accept, get, verify', async () => {
     const ingest = await connect(tokens.ingest);
     const worker = await connect(tokens.worker);

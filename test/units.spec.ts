@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
 import { describe, expect, it } from 'vitest';
 import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
 import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
@@ -25,7 +26,11 @@ function tempStore(): Store {
   return store;
 }
 
-function record(id: string, occurred_at: string, extra: Record<string, unknown> = {}) {
+function record(
+  id: string,
+  occurred_at: string,
+  extra: Record<string, unknown> = {},
+): AirFeedRecord {
   return {
     id,
     source: { system: 'discord', type: 'message', id: `src-${id}` },
@@ -33,10 +38,10 @@ function record(id: string, occurred_at: string, extra: Record<string, unknown> 
     occurred_at,
     text: `text ${id}`,
     ...extra,
-  };
+  } as AirFeedRecord;
 }
 
-function ingestInput(records: unknown[], project = 'nv1-ai') {
+function ingestInput(records: AirFeedRecord[], project = 'nv1-ai') {
   return {
     source: { system: 'discord', type: 'channel', id: 'soporte' },
     scope: { project: { system: 'git', type: 'repository', id: project } },
@@ -44,7 +49,11 @@ function ingestInput(records: unknown[], project = 'nv1-ai') {
   };
 }
 
-async function ingest(module: IntakeModule, records: unknown[], project = 'nv1-ai'): Promise<void> {
+async function ingest(
+  module: IntakeModule,
+  records: AirFeedRecord[],
+  project = 'nv1-ai',
+): Promise<void> {
   const result = await module.useCases.ingestFeed.execute({
     identity: ingestIdentity,
     ...ingestInput(records, project),

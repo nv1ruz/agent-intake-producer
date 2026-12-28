@@ -2,7 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
+import {
+  type AgentIntakeReceipt,
+  type AirFeedRecord,
+  validateAgentIntakeReceipt,
+} from '@nv1ruz/agent-intake-receipt';
 import { describe, expect, it } from 'vitest';
 import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
 import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
@@ -49,7 +53,7 @@ function newStore(projectId: string, repo: string | null): Store {
   return store;
 }
 
-function evidenceRecords() {
+function evidenceRecords(): AirFeedRecord[] {
   return [
     {
       id: 'm1',

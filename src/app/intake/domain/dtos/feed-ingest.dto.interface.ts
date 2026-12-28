@@ -1,11 +1,11 @@
-import type { AgentIntakeExternalReference } from '@nv1ruz/agent-intake-receipt';
+import type { AgentIntakeExternalReference, AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
 import type { IIdentityEntity } from '../entities/index.js';
 
 export interface IFeedIngestPayloadDto {
   identity: IIdentityEntity;
   source: AgentIntakeExternalReference;
   scope?: { project?: AgentIntakeExternalReference };
-  records: unknown[];
+  records: AirFeedRecord[];
 }
 
 export interface IFeedIngestResultDto {
