@@ -1,4 +1,4 @@
-import type { ILogger, LogLevel } from '../../domain/services/logger.interface.js';
+import type { ILogger, LogLevel } from '../../application/ports/logger.interface.js';
 
 /** Destino de líneas JSON de log; los tests lo reemplazan. */
 export type LogSink = (line: string) => void;

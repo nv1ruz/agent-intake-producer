@@ -1,6 +1,5 @@
 import type { z } from 'zod';
-import type { IIntakeUseCases, ToolName } from '../../../application/index.js';
-import type { ILogger } from '../../../domain/services/index.js';
+import type { IIntakeUseCases, ILogger, ToolName } from '../../../application/index.js';
 import type { IToolDefinition } from './tool-definition.interface.js';
 import {
   CANDIDATE_DECIDE_DESCRIPTION,

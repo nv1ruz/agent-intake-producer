@@ -1,4 +1,4 @@
-import type { IUnitOfWork } from '../../../domain/services/unit-of-work.interface.js';
+import type { IUnitOfWork } from '../../../application/ports/unit-of-work.interface.js';
 import type { Store } from './store.js';
 
 /** Unidad de trabajo sobre la conexión sqlite; soporta anidamiento como transacción externa. */

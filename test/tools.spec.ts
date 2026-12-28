@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { ILogger } from '../src/app/intake/application/index.js';
 import { canUse, visibleTools } from '../src/app/intake/application/index.js';
 import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
-import type { ILogger } from '../src/app/intake/domain/services/index.js';
 import {
   fail,
   ok,

@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import type { IIntakeUseCases } from '../../../../application/index.js';
-import type { ILogger } from '../../../../domain/services/index.js';
+import type { IIntakeUseCases, ILogger } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
 import { runTool, toEnvelope } from '../tool-envelope.js';
 

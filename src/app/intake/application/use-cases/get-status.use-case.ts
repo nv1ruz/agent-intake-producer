@@ -6,7 +6,7 @@ import type {
   IReceiptRepository,
   IUnitRepository,
 } from '../../domain/repositories/index.js';
-import type { ILogger } from '../../domain/services/logger.interface.js';
+import type { ILogger } from '../ports/logger.interface.js';
 import {
   forbiddenForRole,
   internalErrorResponse,

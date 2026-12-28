@@ -25,8 +25,8 @@ import type {
   ReceiptComposerService,
 } from '../../domain/services/index.js';
 import { sourceKeyOf } from '../../domain/services/index.js';
-import type { ILogger } from '../../domain/services/logger.interface.js';
-import type { IUnitOfWork } from '../../domain/services/unit-of-work.interface.js';
+import type { ILogger } from '../ports/logger.interface.js';
+import type { IUnitOfWork } from '../ports/unit-of-work.interface.js';
 import {
   forbiddenForRole,
   internalErrorResponse,

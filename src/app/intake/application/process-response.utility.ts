@@ -6,7 +6,7 @@ import {
   type IProcessResponse,
 } from '../../../common/interfaces/index.js';
 import type { IIdentityEntity } from '../domain/entities/index.js';
-import type { ILogger } from '../domain/services/logger.interface.js';
+import type { ILogger } from './ports/logger.interface.js';
 
 /**
  * Respuesta INVALID con un único issue de negocio.

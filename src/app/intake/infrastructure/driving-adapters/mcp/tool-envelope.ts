@@ -5,9 +5,8 @@ import {
   type IProcessIssue,
   type IProcessResponse,
 } from '../../../../../common/interfaces/index.js';
-import { canUse, type ToolName } from '../../../application/index.js';
+import { canUse, type ILogger, type ToolName } from '../../../application/index.js';
 import type { IIdentityEntity } from '../../../domain/entities/index.js';
-import type { ILogger } from '../../../domain/services/index.js';
 import type { IToolEnvelope, IToolFailure } from './tool-definition.interface.js';
 
 /** Traduce issues de zod a issues de proceso (`input.invalid` con path). */

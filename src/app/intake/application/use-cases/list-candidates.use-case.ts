@@ -8,7 +8,7 @@ import type {
 } from '../../domain/dtos/index.js';
 import type { ICandidateRepository, IReceiptRepository } from '../../domain/repositories/index.js';
 import { sourceKeyOf } from '../../domain/services/index.js';
-import type { ILogger } from '../../domain/services/logger.interface.js';
+import type { ILogger } from '../ports/logger.interface.js';
 import {
   forbiddenForRole,
   internalErrorResponse,

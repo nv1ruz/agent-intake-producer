@@ -9,6 +9,7 @@ import {
   SubmitUnitUseCase,
   TakeUnitUseCase,
 } from './application/index.js';
+import type { ILogger } from './application/ports/index.js';
 import type {
   ICandidateRepository,
   IFeedRepository,
@@ -17,7 +18,7 @@ import type {
   ITokenRepository,
   IUnitRepository,
 } from './domain/repositories/index.js';
-import type { ILogger, IReceiptSigner, IRefChecker } from './domain/services/index.js';
+import type { IReceiptSigner, IRefChecker } from './domain/services/index.js';
 import {
   DedupeCandidatesService,
   NormalizeStatementService,

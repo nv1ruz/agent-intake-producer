@@ -14,6 +14,9 @@ infrastructure (MCP, CLI, repos, external services)  ──►  application (use
 - `domain/**` and `application/**` must not import zod, `node:sqlite`,
   `node:http{,s}`, `@modelcontextprotocol/sdk` or anything under
   `infrastructure/**`. `domain/**` must not import `application/**`.
+- Signer and ref-checker ports are domain ports (`domain/services/`);
+  technical ports (logger, unit of work, write lock) live in
+  `application/ports/`.
 - Zod parsing lives only at driving edges: MCP tool schemas
   (`tools/*.tool.ts`) and config/CLI loaders (`infrastructure/config/`).
   Business validation (AIR contract, literal excerpts, lease, roles, dedupe,

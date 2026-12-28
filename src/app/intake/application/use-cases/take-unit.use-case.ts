@@ -1,7 +1,7 @@
 import { EProcessStatus, type IProcessResponse } from '../../../../common/interfaces/index.js';
 import type { IUnitTakePayloadDto, IUnitTakeResultDto } from '../../domain/dtos/index.js';
 import type { IProjectRepository, IUnitRepository } from '../../domain/repositories/index.js';
-import type { ILogger } from '../../domain/services/logger.interface.js';
+import type { ILogger } from '../ports/logger.interface.js';
 import {
   forbiddenForRole,
   internalErrorResponse,
