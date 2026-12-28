@@ -2,9 +2,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadProjectsConfig } from '../src/app/intake/infrastructure/config/index.js';
 import type { Store } from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
 import {
-  loadProjectsConfig,
   openStore,
   ProjectSqliteRepository,
 } from '../src/app/intake/infrastructure/repositories/sqlite/index.js';

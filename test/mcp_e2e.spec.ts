@@ -10,9 +10,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createIntakeModule } from '../src/app/intake/composition-root.js';
+import { loadProjectsConfig } from '../src/app/intake/infrastructure/config/index.js';
 import { createProducerServer } from '../src/app/intake/infrastructure/driving-adapters/mcp/index.js';
 import {
-  loadProjectsConfig,
   openStore,
   type Store,
 } from '../src/app/intake/infrastructure/repositories/sqlite/index.js';

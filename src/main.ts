@@ -1,12 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createIntakeModule } from './app/intake/composition-root.js';
+import { loadProjectsFile } from './app/intake/infrastructure/config/index.js';
 import { createProducerServer } from './app/intake/infrastructure/driving-adapters/mcp/index.js';
 import { loadSignerFromEnv } from './app/intake/infrastructure/external-services/index.js';
-import {
-  loadProjectsFile,
-  openStore,
-} from './app/intake/infrastructure/repositories/sqlite/index.js';
+import { openStore } from './app/intake/infrastructure/repositories/sqlite/index.js';
 
 // Bootstrap del proceso: lee el entorno, compone el módulo de intake y hospeda
 // el adaptador MCP. Vive fuera del bounded context porque es una preocupación
