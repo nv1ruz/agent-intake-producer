@@ -111,21 +111,21 @@ pending. `unit.records[]` carries `uid` plus the original record fields.
 Role `worker`. The agent submits a proposal; the producer checks refs, composes
 and signs one receipt per claim (or one noise receipt).
 
-| Field                               | Type          | Required | Default | Constraint                                           |
-| ----------------------------------- | ------------- | -------- | ------- | ---------------------------------------------------- |
-| `lease_token`                       | string        | yes      | —       | token returned by `unit_take`                        |
-| `result.disposition`                | `"noise"`     | one of   | —       | marks noise proposals                                |
-| `result.summary`                    | string        | noise    | —       | why the unit is noise                                |
-| `result.statement` / `result.class` | string / enum | noise    | —       | class in `bug,feature,question,docs_gap,incident`    |
-| `result.claims`                     | array         | one of   | —       | 1..1000                                              |
-| `claims[].statement`                | string        | yes      | —       | one sentence, max 20000                              |
-| `claims[].class`                    | enum          | yes      | —       | `bug,feature,question,docs_gap,incident`             |
-| `claims[].evidence`                 | array         | yes      | —       | 1..1000                                              |
-| `evidence[].record_uid`             | string        | yes      | —       | `uid` from the leased unit                           |
-| `evidence[].excerpt`                | string        | yes      | —       | literal substring of the record text                 |
-| `claims[].verdict`                  | enum          | yes      | —       | `located,absent,unclear`                             |
-| `claims[].findings`                 | array         | no       | `[]`    | max 1000; `{ref (ExternalReference), note, symbol?}` |
-| `claims[].missing`                  | string[]      | no       | `[]`    | max 1000                                             |
+| Field                               | Type          | Required | Default | Constraint                                                          |
+| ----------------------------------- | ------------- | -------- | ------- | ------------------------------------------------------------------- |
+| `lease_token`                       | string        | yes      | —       | token returned by `unit_take`                                       |
+| `result.disposition`                | `"noise"`     | one of   | —       | marks noise proposals                                               |
+| `result.summary`                    | string        | noise    | —       | why the unit is noise                                               |
+| `result.statement` / `result.class` | string / enum | noise    | —       | class in `bug,feature,question,docs_gap,incident`                   |
+| `result.claims`                     | array         | one of   | —       | 1..1000                                                             |
+| `claims[].statement`                | string        | yes      | —       | one sentence, max 20000                                             |
+| `claims[].class`                    | enum          | yes      | —       | `bug,feature,question,docs_gap,incident`                            |
+| `claims[].evidence`                 | array         | yes      | —       | 1..1000                                                             |
+| `evidence[].record_uid`             | string        | yes      | —       | `uid` from the leased unit                                          |
+| `evidence[].excerpt`                | string        | yes      | —       | literal substring of the record text                                |
+| `claims[].verdict`                  | enum          | yes      | —       | `located,absent,unclear`                                            |
+| `claims[].findings`                 | array         | yes      | —       | max 1000 (may be empty); `{ref (ExternalReference), note, symbol?}` |
+| `claims[].missing`                  | string[]      | no       | `[]`    | max 1000                                                            |
 
 Returns `{ok, receipts:[{receipt_id, claim_level, content_hash}]}`. `claim_level`
 is the strongest level the receipt fields support; a `duplicate` receipt has
@@ -244,6 +244,7 @@ npm run token -- revoke <token>
 npm run token -- whoami <token>
 npm run keygen -- --out store/signing.pem --key-id producer-1 [--force]
 npm run docs:schemas
+npm run docs:dbml
 ```
 
 - `token issue` prints the raw token once; only its SHA-256 hash is stored. The
@@ -252,6 +253,7 @@ npm run docs:schemas
 - `keygen` writes the private key with mode 0600 and prints
   `{key_id, key_file, public_key}`; it refuses to overwrite without `--force`.
 - `docs:schemas` regenerates `docs/tools.schema.json` from the zod schemas.
+- `docs:dbml` regenerates `docs/database-schema.dbml` from the sqlite schema.
 - `npm run start` and `npm run token` load `.env` from the working directory when
   present (`node --env-file-if-exists=.env`); the built files can also be run
   directly with the environment already exported.

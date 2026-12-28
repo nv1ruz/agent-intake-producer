@@ -24,7 +24,9 @@ flowchart LR
   fetch a receipt for offline verification.
 - **Operator CLI**: issues/revokes tokens and generates the signing key.
 - **sqlite store**: single source of truth (feed, units, leases, receipts,
-  candidates, tokens, projects).
+  candidates, tokens).
+- **Projects config**: JSON file read at boot into an in-memory registry
+  (id, repo, branch); not persisted in sqlite.
 - **Project repos**: read-only git mirrors used by the ref checker.
 
 ## Modules
@@ -61,8 +63,10 @@ process bootstrap ──────► composition-root ──────► i
   sqlite or HTTP.
 - `infrastructure` implements domain ports and may import application/domain.
 - `composition-root` is the only place that knows concrete adapters together.
-- The JSON Schema input validation (zod) lives only in the MCP driving adapter;
-  the MCP SDK hands the validated arguments to the use cases.
+- JSON Schema input validation (zod) lives only at the driving edges: the MCP
+  adapter's tool input schemas and the config/CLI loaders
+  (`infrastructure/config/`). Business validation lives in use cases or domain
+  services.
 
 ## Main flows
 
@@ -127,17 +131,17 @@ sequenceDiagram
 
 Relational model (columns, PK, FKs, indexes, CHECKs, triggers): [database-schema.dbml](database-schema.dbml) — generated from `store.ts` with `npm run docs:dbml`.
 
-| What                                                        | Where                                     | Format                                                                                                                                                 | Who writes                                               |
-| ----------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
-| Feed batches (`air-feed/v1` document, feed id, Merkle root) | sqlite table `batches`                    | JSON document + scalar columns                                                                                                                         | `FeedSqliteRepository.saveBatch` via `IngestFeedUseCase` |
-| Normalized records                                          | sqlite `records`                          | one row per record + `record_json`; unique by `(source_system, source_type, source_id)`                                                                | same transaction as the batch                            |
-| Units and membership                                        | sqlite `units`, `unit_records`            | status `pending/leased/done` + lease columns; one row per record link                                                                                  | ingest creates; `unit_take`/`unit_submit` update status  |
-| Receipts                                                    | sqlite `receipts`                         | full AIR JSON + indexed columns (`parent_receipt_id`, `candidate_id`, `dedupe_key`, `project_id`, `claim_level`, `content_hash`); append-only triggers | `submit-unit` and `decide-candidate` under `UnitOfWork`  |
-| Candidate state                                             | sqlite `candidates`, `candidate_evidence` | status `open/dismissed/accepted`; one open row per `(dedupe_key, project)`; evidence source keys                                                       | `submit-unit` and `decide-candidate`                     |
-| Tokens                                                      | sqlite `tokens`                           | SHA-256 hash, identity id/type, role, label, revoked_at                                                                                                | `TokenManagerService` via operator CLI                   |
-| Projects                                                    | sqlite `projects`                         | id, repo path, branch                                                                                                                                  | `loadProjectsFile` at boot (upsert)                      |
-| Signing key                                                 | environment file (`AIR_SIGNING_KEY_FILE`) | PKCS8 PEM, mode 0600                                                                                                                                   | operator (`npm run keygen`)                              |
-| Runtime logs                                                | stdout                                    | JSON lines, secrets redacted                                                                                                                           | `JsonLoggerService`                                      |
+| What                                                        | Where                                            | Format                                                                                                                                                 | Who writes                                               |
+| ----------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| Feed batches (`air-feed/v1` document, feed id, Merkle root) | sqlite table `batches`                           | JSON document + scalar columns                                                                                                                         | `FeedSqliteRepository.saveBatch` via `IngestFeedUseCase` |
+| Normalized records                                          | sqlite `records`                                 | one row per record + `record_json`; unique by `(source_system, source_type, source_id)`                                                                | same transaction as the batch                            |
+| Units and membership                                        | sqlite `units`, `unit_records`                   | status `pending/leased/done` + lease columns; one row per record link                                                                                  | ingest creates; `unit_take`/`unit_submit` update status  |
+| Receipts                                                    | sqlite `receipts`                                | full AIR JSON + indexed columns (`parent_receipt_id`, `candidate_id`, `dedupe_key`, `project_id`, `claim_level`, `content_hash`); append-only triggers | `submit-unit` and `decide-candidate` under `UnitOfWork`  |
+| Candidate state                                             | sqlite `candidates`, `candidate_evidence`        | status `open/dismissed/accepted`; one open row per `(dedupe_key, project)`; evidence source keys                                                       | `submit-unit` and `decide-candidate`                     |
+| Tokens                                                      | sqlite `tokens`                                  | SHA-256 hash, identity id/type, role, label, revoked_at                                                                                                | `TokenManagerService` via operator CLI                   |
+| Projects                                                    | in-memory registry from `PRODUCER_PROJECTS_FILE` | id, repo path, branch                                                                                                                                  | `loadProjectsFile` at boot (no persistence)              |
+| Signing key                                                 | environment file (`AIR_SIGNING_KEY_FILE`)        | PKCS8 PEM, mode 0600                                                                                                                                   | operator (`npm run keygen`)                              |
+| Runtime logs                                                | stdout                                           | JSON lines, secrets redacted                                                                                                                           | `JsonLoggerService`                                      |
 
 ## Structural debt
 

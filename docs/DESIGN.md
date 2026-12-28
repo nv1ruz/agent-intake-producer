@@ -45,7 +45,7 @@ here, it is not decided.
 | Acceptance          | `candidate_decide` requires a human identity and emits a new receipt that supersedes the original; the producer is the side that signs, the human is `outcome.acceptance.actor`                  | The original receipt stays immutable; the contract forbids self-acceptance                                                            |
 | Candidate identity  | Normalized statement (NFKD, lowercase, alphanumeric words) plus project                                                                                                                          | Same complaint phrased the same way is one candidate across runs                                                                      |
 | Dedupe              | A mention of an open candidate becomes a `duplicate` receipt and adds evidence/mentions; a dismissed candidate reopens only with an unseen evidence source; an accepted candidate stays closed   | Avoids daily resurrection and spam                                                                                                    |
-| State               | `node:sqlite` (WAL), one file: batches, records, units, leases, receipts, candidates, evidence, tokens, projects                                                                                 | One writer (the MCP process); backup is one file                                                                                      |
+| State               | `node:sqlite` (WAL), one file: batches, records, units, leases, receipts, candidates, evidence, tokens                                                                                           | One writer (the MCP process); backup is one file                                                                                      |
 | Write atomicity     | Application-level `IUnitOfWork` port around multi-repository writes plus one in-process write lock                                                                                               | Handlers are async (hashing, signing); check-then-insert sequences need serialization and transaction boundaries                      |
 | Redaction           | JSON-lines logger redacts sensitive field names and registered secrets (signing key, each line of it)                                                                                            | A secret must never reach logs, tool responses or the store                                                                           |
 | Tool surface        | Seven tools named `resource_verb`; uniform envelope `{ok:true,...}` or `{ok:false, issues:[...]}`; complete input schemas with field descriptions                                                | A small, self-describing surface: clients do not guess which tool to call                                                             |
@@ -76,8 +76,10 @@ here, it is not decided.
    is recomputed and verified before persisting.
 3. Clients never write receipts: actor, lineage, cost, timestamps and integrity
    are composed by the producer.
-4. `actor`, `verifier.actor` and `outcome.acceptance.actor` derive from the
-   authenticated identity, never from tool input.
+4. The `actor` of claim receipts and `outcome.acceptance.actor` derive from
+   the authenticated identity, never from tool input; a decision receipt's
+   `actor` is the producer signing identity and `verifier.actor` is the fixed
+   service identity `service:ref-checker`.
 5. `claim_level: "grounded"` only with a passed check whose verifier identity
    differs from the receipt actor, and only once the cumulative ladder
    (`corroborated`, verdict, findings) is satisfied.
