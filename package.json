@@ -13,8 +13,8 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
-    "start": "node dist/server/main.mjs",
-    "token": "npm run build --silent && node dist/cli/token.mjs",
+    "start": "node --env-file-if-exists=.env dist/server/main.mjs",
+    "token": "npm run build --silent && node --env-file-if-exists=.env dist/cli/token.mjs",
     "keygen": "npm run build --silent && node dist/cli/keygen.mjs",
     "docs:schemas": "npm run build --silent && node dist/cli/export-schemas.mjs > docs/tools.schema.json"
   },

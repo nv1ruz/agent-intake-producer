@@ -252,6 +252,9 @@ npm run docs:schemas
 - `keygen` writes the private key with mode 0600 and prints
   `{key_id, key_file, public_key}`; it refuses to overwrite without `--force`.
 - `docs:schemas` regenerates `docs/tools.schema.json` from the zod schemas.
+- `npm run start` and `npm run token` load `.env` from the working directory when
+  present (`node --env-file-if-exists=.env`); the built files can also be run
+  directly with the environment already exported.
 
 ## Versioning
 

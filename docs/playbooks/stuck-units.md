@@ -23,7 +23,7 @@ Nothing is lost: the records stay in the store.
 | `units_pending > 0` and `units_leased = 0`, workers idle    | check that workers call `unit_take` with a `worker` token and, if they filter, with the right `project` |
 | `units_leased > 0` and leases look stale                    | wait for the TTL (default 900 s) — the next `unit_take` returns the unit to pending automatically       |
 | `units_pending > 0` but all units belong to another project | take without `project` filter or with the matching one                                                  |
-| `units_done` does not grow after successful submits         | inspect the worker logs for `workflow failed` and the server log for `use_case.failed`                  |
+| `units_done` does not grow after successful submits         | inspect the server log (journalctl) for `use_case.failed` and the worker logs for submit errors         |
 
 ## Steps
 
@@ -47,7 +47,7 @@ sudo -iu producer node -e '
 const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync("/srv/producer/store/producer.sqlite", { readOnly: true });
 for (const row of db.prepare("select status, count(*) as n from units group by status").all()) console.log(row);
-for (const row of db.prepare("select id, status, leased_by, lease_expires_at from units where status = '\''leased'\'' limit 10").all()) console.log(row);
+for (const row of db.prepare("select id, status, leased_by, lease_expires_at from units where status = ? limit 10").all("leased")) console.log(row);
 db.close();'
 ```
 
@@ -61,7 +61,7 @@ sudo -iu producer node -e '
 const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync("/srv/producer/store/producer.sqlite");
 const now = new Date().toISOString();
-const r = db.prepare("update units set status = '\''pending'\'', lease_token = null, leased_by = null, lease_expires_at = null, updated_at = ? where status = '\''leased'\'' and lease_expires_at <= ?").run(now, now);
+const r = db.prepare("update units set status = 'pending', lease_token = null, leased_by = null, lease_expires_at = null, updated_at = ? where status = 'leased' and lease_expires_at <= ?").run(now, now);
 console.log("released", r.changes);
 db.close();'
 ```

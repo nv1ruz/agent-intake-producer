@@ -94,7 +94,7 @@ Wrong path is `404`; any method other than POST is `405`. Issue tokens with
 ```
 
 A second call with the same record `source` identities answers
-`accept: 0`, `duplicated: N`, `batch_id: null` and writes nothing.
+`accepted: 0`, `duplicated: N`, `batch_id: null` and writes nothing.
 
 ### 3. Take a unit (`worker` token)
 
@@ -126,6 +126,8 @@ A second call with the same record `source` identities answers
 ```
 
 If nothing is pending the result is `{ "ok": true, "unit": null, "lease_token": null, "expires_at": null }`.
+If the unit's project is not registered in the server's projects file,
+`unit.project` is `null` and no ref check will run for it.
 
 ### 4. Submit the proposal (`worker` token)
 

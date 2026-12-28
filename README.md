@@ -28,9 +28,10 @@ npm start
 ```
 
 `keygen` writes a 0600 Ed25519 key and prints the public key; `token` prints a
-bareer token once (only its hash is stored); `start` listens on
-`127.0.0.1:8787` with `/mcp` accepting that token. Change `AIR_KEY_ID` in `.env`
-to match the key id you generated.
+bearer token once (only its hash is stored); `start` listens on
+`127.0.0.1:8787` with `/mcp` accepting that token. `start` and `token` load
+`.env` when present. Change `AIR_KEY_ID` in `.env` to match the key id you
+generated.
 
 ## Documentation
 
