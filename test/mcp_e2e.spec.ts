@@ -83,7 +83,7 @@ beforeAll(async () => {
     reader: module.tokenManager.issueToken({ id: 'ops-reader', type: 'agent', role: 'reader' }),
   };
 
-  server = createProducerServer({ store, signer });
+  server = createProducerServer(createIntakeModule({ store, signer }));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address() as AddressInfo;
   baseUrl = new URL(`http://127.0.0.1:${address.port}`);

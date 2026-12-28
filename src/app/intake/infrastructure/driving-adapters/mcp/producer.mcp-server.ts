@@ -1,16 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createIntakeModule } from '../../../composition-root.js';
-import type { IReceiptSigner } from '../../../domain/services/receipt-signer.interface.js';
-import type { Store } from '../../repositories/sqlite/store.js';
+import type { IntakeModule } from '../../../composition-root.js';
 import { visibleTools } from './tool-catalog.js';
 import { buildToolset } from './tool-registry.js';
-
-export interface ProducerServerOptions {
-  store: Store;
-  signer: IReceiptSigner;
-}
 
 function sendJson(
   res: ServerResponse,
@@ -31,8 +24,7 @@ function bearerToken(req: IncomingMessage): string | null {
   return token.length > 0 ? token : null;
 }
 
-export function createProducerServer(options: ProducerServerOptions): Server {
-  const module = createIntakeModule({ store: options.store, signer: options.signer });
+export function createProducerServer(module: IntakeModule): Server {
   const toolset = buildToolset(module.useCases);
 
   return createServer(async (req, res) => {
