@@ -29,64 +29,57 @@ export class FeedSqliteRepository implements IFeedRepository {
     units: readonly IUnitEntity[],
   ): void {
     const db = this.store.db;
-    db.exec('begin');
-    try {
-      db.prepare(
-        'insert into batches (id, feed_id, source_json, scope_json, window_json, record_count, root, document_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(
+    db.prepare(
+      'insert into batches (id, feed_id, source_json, scope_json, window_json, record_count, root, document_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      batch.id,
+      batch.feedId,
+      JSON.stringify(batch.source),
+      JSON.stringify(batch.scope),
+      JSON.stringify(batch.window),
+      batch.recordCount,
+      batch.root,
+      JSON.stringify(batch.document),
+      batch.createdAt,
+    );
+    const insertRecord = db.prepare(
+      'insert into records (uid, batch_id, record_id, source_system, source_type, source_id, container_system, container_type, container_id, occurred_at, text, record_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (const record of records) {
+      insertRecord.run(
+        record.uid,
         batch.id,
-        batch.feedId,
-        JSON.stringify(batch.source),
-        JSON.stringify(batch.scope),
-        JSON.stringify(batch.window),
-        batch.recordCount,
-        batch.root,
-        JSON.stringify(batch.document),
+        record.recordId,
+        record.sourceSystem,
+        record.sourceType,
+        record.sourceId,
+        record.containerSystem,
+        record.containerType,
+        record.containerId,
+        record.occurredAt,
+        record.text,
+        JSON.stringify(record.record),
+        record.createdAt,
+      );
+    }
+    const insertUnit = db.prepare(
+      'insert into units (id, project_id, container_key, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)',
+    );
+    const insertUnitRecord = db.prepare(
+      'insert into unit_records (unit_id, record_uid) values (?, ?)',
+    );
+    for (const unit of units) {
+      insertUnit.run(
+        unit.id,
+        unit.projectId,
+        unit.containerKey,
+        'pending',
+        batch.createdAt,
         batch.createdAt,
       );
-      const insertRecord = db.prepare(
-        'insert into records (uid, batch_id, record_id, source_system, source_type, source_id, container_system, container_type, container_id, occurred_at, text, record_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      );
-      for (const record of records) {
-        insertRecord.run(
-          record.uid,
-          batch.id,
-          record.recordId,
-          record.sourceSystem,
-          record.sourceType,
-          record.sourceId,
-          record.containerSystem,
-          record.containerType,
-          record.containerId,
-          record.occurredAt,
-          record.text,
-          JSON.stringify(record.record),
-          record.createdAt,
-        );
+      for (const entry of unit.records) {
+        insertUnitRecord.run(unit.id, entry.uid);
       }
-      const insertUnit = db.prepare(
-        'insert into units (id, project_id, container_key, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)',
-      );
-      const insertUnitRecord = db.prepare(
-        'insert into unit_records (unit_id, record_uid) values (?, ?)',
-      );
-      for (const unit of units) {
-        insertUnit.run(
-          unit.id,
-          unit.projectId,
-          unit.containerKey,
-          'pending',
-          batch.createdAt,
-          batch.createdAt,
-        );
-        for (const entry of unit.records) {
-          insertUnitRecord.run(unit.id, entry.uid);
-        }
-      }
-      db.exec('commit');
-    } catch (error) {
-      db.exec('rollback');
-      throw error;
     }
   }
 

@@ -9,6 +9,12 @@ export interface GeneratedKey {
   public_key: string;
 }
 
+/**
+ * Genera la clave Ed25519 del productor: escribe la privada PKCS8 PEM con
+ * permisos 0600 y devuelve la pública base64url (32 bytes) para `air-verify`.
+ * Se rehúsa a pisar una clave existente salvo `force`: perderla invalida la
+ * cadena de recibos ya firmados.
+ */
 export function generateSigningKey(
   outPath: string,
   keyId = 'producer-1',

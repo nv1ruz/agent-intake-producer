@@ -24,6 +24,11 @@ function bearerToken(req: IncomingMessage): string | null {
   return token.length > 0 ? token : null;
 }
 
+/**
+ * Servidor MCP sobre Streamable HTTP, stateless: cada request POST /mcp con
+ * bearer token válido crea un `McpServer` con SOLO las tools del rol de la
+ * identidad autenticada. Sin token → 401; otro path → 404; otro método → 405.
+ */
 export function createProducerServer(module: IntakeModule): Server {
   const toolset = buildToolset(module.useCases);
 

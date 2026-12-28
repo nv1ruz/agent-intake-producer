@@ -127,6 +127,15 @@ BEGIN
 END;
 `;
 
+/**
+ * Abre (o crea) el store sqlite del productor.
+ *
+ * WAL + un solo proceso escritor: toda escritura pasa por los repositorios bajo
+ * el mismo MCP. El esquema es aditivo y se aplica al abrir. Los recibos son
+ * append-only por trigger, hay índices únicos parciales para una sola decisión
+ * por candidato y un solo candidato abierto por clave de dedupe, y las claves
+ * de evidencia se guardan como JSON (SQLite trunca TEXT en NUL).
+ */
 export function openStore(path: string): Store {
   const db = new DatabaseSync(path);
   db.exec('pragma journal_mode = wal');

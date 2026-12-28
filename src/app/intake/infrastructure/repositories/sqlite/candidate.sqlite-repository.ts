@@ -42,6 +42,7 @@ function toCandidateWithHash(row: ICandidateRow): ICandidateWithContentHash {
 const CANDIDATE_COLUMNS =
   'c.id, c.project_id, c.dedupe_key, c.status, c.receipt_id, c.statement, c.claim_class, c.created_at, c.updated_at';
 
+/** Estado de candidatos + evidencia acumulada; la unicidad de abiertos la garantiza un índice parcial. */
 export class CandidateSqliteRepository implements ICandidateRepository {
   private readonly store: Store;
 
@@ -98,22 +99,16 @@ export class CandidateSqliteRepository implements ICandidateRepository {
       );
   }
 
+  // Sin transacción propia: la atomicidad la garantiza el UnitOfWork del caso de uso.
   public recordEvidence(candidateId: string, keys: readonly string[], createdAt: string): void {
     const db = this.store.db;
-    db.exec('begin');
-    try {
-      const insert = db.prepare(
-        'insert or ignore into candidate_evidence (candidate_id, source_key, created_at) values (?, ?, ?)',
-      );
-      for (const key of keys) {
-        insert.run(candidateId, key, createdAt);
-      }
-      db.prepare('update candidates set updated_at = ? where id = ?').run(createdAt, candidateId);
-      db.exec('commit');
-    } catch (error) {
-      db.exec('rollback');
-      throw error;
+    const insert = db.prepare(
+      'insert or ignore into candidate_evidence (candidate_id, source_key, created_at) values (?, ?, ?)',
+    );
+    for (const key of keys) {
+      insert.run(candidateId, key, createdAt);
     }
+    db.prepare('update candidates set updated_at = ? where id = ?').run(createdAt, candidateId);
   }
 
   public setStatus(candidateId: string, status: CandidateStatus, updatedAt: string): void {

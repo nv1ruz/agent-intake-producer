@@ -12,9 +12,9 @@ function git(repo: string, args: string[]): { ok: boolean; stdout: string } {
 
 export class GitRefChecker implements IRefChecker {
   /**
-   * Checks that a finding ref exists in a git repository, read-only.
-   * Without `ref.version` the branch head is used. Returns null when the ref
-   * cannot be checked (no repo configured, non-git ref, unknown branch).
+   * Verifica read-only que `ref.id` exista en el commit citado; sin `version`
+   * usa el head de la rama. Devuelve `null` si no puede verificar (sin repo,
+   * ref no git, rama desconocida) y `passed: false` si la versión no es un sha.
    */
   public check(
     repo: string | null,
@@ -38,6 +38,7 @@ export class GitRefChecker implements IRefChecker {
       };
     }
 
+    // `--` evita que una versión o ruta con guiones se parsee como opción de git.
     const objectSpec = `${version}:${ref.id}`;
     const result = git(repo, ['cat-file', '-e', '--', objectSpec]);
     return {

@@ -1,36 +1,49 @@
 import { EProcessStatus, type IProcessResponse } from '../../../../common/interfaces/index.js';
 import type { IStatusPayloadDto, IStatusResultDto } from '../../domain/dtos/index.js';
-import type { IIdentityEntity } from '../../domain/entities/index.js';
 import type {
   ICandidateRepository,
   IFeedRepository,
   IReceiptRepository,
   IUnitRepository,
 } from '../../domain/repositories/index.js';
+import type { ILogger } from '../../domain/services/logger.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  logUseCaseError,
+} from '../process-response.utility.js';
 
 const TOOL_NAME = 'status';
 const ALLOWED_ROLES = ['human', 'reader'] as const;
 
+/** Contadores operativos del productor (unidades por estado, recibos, candidatos). */
 export class GetStatusUseCase {
   private readonly unitRepository: IUnitRepository;
   private readonly receiptRepository: IReceiptRepository;
   private readonly candidateRepository: ICandidateRepository;
   private readonly feedRepository: IFeedRepository;
+  private readonly logger: ILogger;
 
   constructor(
     unitRepository: IUnitRepository,
     receiptRepository: IReceiptRepository,
     candidateRepository: ICandidateRepository,
     feedRepository: IFeedRepository,
+    logger: ILogger,
   ) {
     this.unitRepository = unitRepository;
     this.receiptRepository = receiptRepository;
     this.candidateRepository = candidateRepository;
     this.feedRepository = feedRepository;
+    this.logger = logger;
   }
 
   public async execute(payload: IStatusPayloadDto): Promise<IProcessResponse<IStatusResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<IStatusResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
 
     try {
@@ -47,20 +60,8 @@ export class GetStatusUseCase {
         },
       };
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'status', error);
+      return internalErrorResponse();
     }
-  }
-
-  private checkAccess(identity: IIdentityEntity): IProcessResponse<IStatusResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code: 'auth.forbidden', message }],
-    };
   }
 }

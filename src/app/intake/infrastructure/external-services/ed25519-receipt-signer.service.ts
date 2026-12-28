@@ -29,8 +29,9 @@ export class Ed25519ReceiptSigner implements IReceiptSigner {
   }
 
   /**
-   * Adds the content hash and an Ed25519 signature (agent-intake-receipt-signature/v1.0)
-   * to a validated receipt. The receipt must already carry `integrity`-free fields.
+   * Calcula el `content_hash` y firma el payload canónico
+   * (`agent-intake-receipt-signature/v1.0`) con Ed25519; el recibo debe venir
+   * validado y sin `integrity`.
    */
   public async sign(receipt: AgentIntakeReceipt, signedAt: string): Promise<AgentIntakeReceipt> {
     const hashed = await withAgentIntakeReceiptContentHash(receipt);
@@ -56,6 +57,10 @@ export class Ed25519ReceiptSigner implements IReceiptSigner {
   }
 }
 
+/**
+ * Carga la clave privada del entorno (`AIR_KEY_ID` + `AIR_SIGNING_KEY_FILE` o
+ * `AIR_SIGNING_KEY`) y la registra para redacción en logs. Falla rápido si falta.
+ */
 export function loadSignerFromEnv(env: NodeJS.ProcessEnv = process.env): Ed25519ReceiptSigner {
   const keyId = env.AIR_KEY_ID;
   if (!keyId) throw new Error('AIR_KEY_ID is required');

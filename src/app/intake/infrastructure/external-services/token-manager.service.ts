@@ -15,6 +15,13 @@ function assertCompatible(spec: ITokenSpecEntity): void {
   }
 }
 
+/**
+ * Emite, valida y revoca tokens bearer del MCP.
+ *
+ * Sólo se persiste el hash SHA-256 del token (el valor crudo se muestra una
+ * vez). El rol `human` exige identidad `human`; las identidades `service` son
+ * internas y no reciben token de cliente.
+ */
 export class TokenManagerService {
   private readonly tokenRepository: ITokenRepository;
 

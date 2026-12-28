@@ -11,11 +11,15 @@ let sink: LogSink = (line) => {
   process.stdout.write(`${line}\n`);
 };
 
+/** Reemplaza el sink de salida; los tests lo usan para capturar líneas. */
 export function setLogSink(next: LogSink): void {
   sink = next;
 }
 
-/** Registers a secret value (and each non-trivial line of it) for redaction. */
+/**
+ * Registra un valor secreto (y cada línea no trivial) para redactarlo en logs.
+ * Lo usa el loader de la clave de firma antes de que cualquier evento la toque.
+ */
 export function registerSecret(value: string): void {
   if (value.length < 8) return;
   secrets.add(value);
@@ -59,6 +63,10 @@ export function logEvent(
   sink(JSON.stringify(entry));
 }
 
+/**
+ * Logger JSON-lines redactante: oculta campos sensibles por nombre y valores
+ * secretos registrados en cualquier posición del payload.
+ */
 export class JsonLoggerService implements ILogger {
   public event(level: LogLevel, event: string, fields: Record<string, unknown> = {}): void {
     logEvent(level, event, fields);

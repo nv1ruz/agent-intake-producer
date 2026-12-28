@@ -1,28 +1,41 @@
-import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
-import {
-  EProcessStatus,
-  type IProcessIssue,
-  type IProcessResponse,
-} from '../../../../common/interfaces/index.js';
+import { EProcessStatus, type IProcessResponse } from '../../../../common/interfaces/index.js';
 import type {
   ICandidateDecidePayloadDto,
   ICandidateDecideResultDto,
 } from '../../domain/dtos/index.js';
-import type { IIdentityEntity } from '../../domain/entities/index.js';
 import type { ICandidateRepository, IReceiptRepository } from '../../domain/repositories/index.js';
 import type { IReceiptSigner, ReceiptComposerService } from '../../domain/services/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
+import type { IUnitOfWork } from '../../domain/services/unit-of-work.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  invalidFromIssues,
+  invalidResponse,
+  logUseCaseError,
+  receiptValidationIssues,
+} from '../process-response.utility.js';
 import { withWriteLock } from '../write-lock.js';
 
 const TOOL_NAME = 'candidate_decide';
 const ALLOWED_ROLES = ['human'] as const;
 
+/**
+ * Registra la decisión humana sobre un candidato como un recibo nuevo que
+ * supersede al original (el original es inmutable).
+ *
+ * El `actor` del recibo es el productor (el que firma); el humano va en
+ * `outcome.acceptance.actor`, por lo que la aceptación nunca es autoaceptación.
+ * El `claim_level` se deriva de los campos: sólo sube a `accepted` si el
+ * candidato ya soportaba `grounded`.
+ */
 export class DecideCandidateUseCase {
   private readonly receiptRepository: IReceiptRepository;
   private readonly candidateRepository: ICandidateRepository;
   private readonly receiptComposer: ReceiptComposerService;
   private readonly signer: IReceiptSigner;
   private readonly logger: ILogger;
+  private readonly unitOfWork: IUnitOfWork;
 
   constructor(
     receiptRepository: IReceiptRepository,
@@ -30,21 +43,27 @@ export class DecideCandidateUseCase {
     receiptComposer: ReceiptComposerService,
     signer: IReceiptSigner,
     logger: ILogger,
+    unitOfWork: IUnitOfWork,
   ) {
     this.receiptRepository = receiptRepository;
     this.candidateRepository = candidateRepository;
     this.receiptComposer = receiptComposer;
     this.signer = signer;
     this.logger = logger;
+    this.unitOfWork = unitOfWork;
   }
 
   public async execute(
     payload: ICandidateDecidePayloadDto,
   ): Promise<IProcessResponse<ICandidateDecideResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<ICandidateDecideResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
     if (payload.identity.type !== 'human') {
-      return this.invalid(
+      return invalidResponse(
         'auth.forbidden',
         'only a human identity can accept or reject a candidate',
       );
@@ -58,11 +77,11 @@ export class DecideCandidateUseCase {
 
         const row = this.receiptRepository.findById(receiptId);
         if (!row) {
-          return this.invalid('candidate.not_found', `receipt ${receiptId} was not found`);
+          return invalidResponse('candidate.not_found', `receipt ${receiptId} was not found`);
         }
         const original = row.receipt;
         if (original.outcome.disposition !== 'candidate') {
-          return this.invalid(
+          return invalidResponse(
             'candidate.not_candidate',
             `receipt ${receiptId} is not a candidate (${original.outcome.disposition})`,
           );
@@ -70,7 +89,7 @@ export class DecideCandidateUseCase {
 
         const decided = this.receiptRepository.findByParentId(receiptId);
         if (decided) {
-          return this.invalid(
+          return invalidResponse(
             'candidate.already_decided',
             `candidate ${receiptId} was already decided by ${decided.receiptId}`,
           );
@@ -80,7 +99,7 @@ export class DecideCandidateUseCase {
           : null;
         const isOpen = candidateRow?.status === 'open' && candidateRow.receiptId === receiptId;
         if (!isOpen) {
-          return this.invalid(
+          return invalidResponse(
             'candidate.already_decided',
             `candidate ${receiptId} is no longer open`,
           );
@@ -95,44 +114,40 @@ export class DecideCandidateUseCase {
           occurredAt,
           ...(notes ? { notes } : {}),
         });
-        const composedIssues = this.validationIssues(composed);
+        const composedIssues = receiptValidationIssues(composed);
         if (composedIssues.length > 0) {
-          return {
-            status: EProcessStatus.INVALID,
-            message: composedIssues[0]?.message ?? 'Decision receipt validation failed',
-            issues: composedIssues,
-          };
+          return invalidFromIssues(composedIssues, 'Decision receipt validation failed');
         }
 
         const signed = await this.signer.sign(composed, occurredAt);
-        const signedIssues = this.validationIssues(signed);
+        const signedIssues = receiptValidationIssues(signed);
         if (signedIssues.length > 0) {
-          return {
-            status: EProcessStatus.INVALID,
-            message: signedIssues[0]?.message ?? 'Signed decision receipt validation failed',
-            issues: signedIssues,
-          };
+          return invalidFromIssues(signedIssues, 'Signed decision receipt validation failed');
         }
 
-        this.receiptRepository.save({
-          receiptId: signed.receipt_id,
-          unitId: row.unitId,
-          parentReceiptId: receiptId,
-          candidateId: row.candidateId,
-          dedupeKey: row.dedupeKey,
-          projectId: row.projectId,
-          claimLevel: signed.outcome.claim_level ?? null,
-          contentHash: signed.integrity?.content_hash.value ?? null,
-          receipt: signed,
-          createdAt: occurredAt,
+        // El recibo de decisión y el estado del candidato son una sola unidad:
+        // si falla el segundo, el recibo no debe quedar huérfano.
+        this.unitOfWork.run(() => {
+          this.receiptRepository.save({
+            receiptId: signed.receipt_id,
+            unitId: row.unitId,
+            parentReceiptId: receiptId,
+            candidateId: row.candidateId,
+            dedupeKey: row.dedupeKey,
+            projectId: row.projectId,
+            claimLevel: signed.outcome.claim_level ?? null,
+            contentHash: signed.integrity?.content_hash.value ?? null,
+            receipt: signed,
+            createdAt: occurredAt,
+          });
+          if (row.candidateId) {
+            this.candidateRepository.setStatus(
+              row.candidateId,
+              decision === 'accepted' ? 'accepted' : 'dismissed',
+              occurredAt,
+            );
+          }
         });
-        if (row.candidateId) {
-          this.candidateRepository.setStatus(
-            row.candidateId,
-            decision === 'accepted' ? 'accepted' : 'dismissed',
-            occurredAt,
-          );
-        }
 
         this.logger.event('info', 'candidate.decided', {
           candidate_id: row.candidateId,
@@ -148,36 +163,8 @@ export class DecideCandidateUseCase {
         };
       });
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'candidate_decide', error);
+      return internalErrorResponse();
     }
-  }
-
-  private validationIssues(receipt: AgentIntakeReceipt): IProcessIssue[] {
-    const result = validateAgentIntakeReceipt(receipt);
-    if (result.ok) return [];
-    return result.issues.map((issue) => ({
-      code: issue.code,
-      message: issue.message,
-      path: issue.path,
-    }));
-  }
-
-  private invalid(code: string, message: string): IProcessResponse<ICandidateDecideResultDto> {
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code, message }],
-    };
-  }
-
-  private checkAccess(
-    identity: IIdentityEntity,
-  ): IProcessResponse<ICandidateDecideResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return this.invalid('auth.forbidden', message);
   }
 }

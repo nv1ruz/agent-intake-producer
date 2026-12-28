@@ -8,9 +8,9 @@ import {
   openStore,
 } from './app/intake/infrastructure/repositories/sqlite/index.js';
 
-// Process bootstrap: reads the runtime environment, composes the intake module
-// and hosts the MCP driving adapter. It lives outside the bounded context
-// because it is a host concern, not part of the intake domain.
+// Bootstrap del proceso: lee el entorno, compone el módulo de intake y hospeda
+// el adaptador MCP. Vive fuera del bounded context porque es una preocupación
+// del host, no del dominio de intake.
 const storePath = process.env.PRODUCER_STORE ?? 'store/producer.sqlite';
 mkdirSync(dirname(storePath), { recursive: true });
 const store = openStore(storePath);

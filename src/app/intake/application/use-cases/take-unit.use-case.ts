@@ -1,13 +1,23 @@
 import { EProcessStatus, type IProcessResponse } from '../../../../common/interfaces/index.js';
 import type { IUnitTakePayloadDto, IUnitTakeResultDto } from '../../domain/dtos/index.js';
-import type { IIdentityEntity } from '../../domain/entities/index.js';
 import type { IProjectRepository, IUnitRepository } from '../../domain/repositories/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  logUseCaseError,
+} from '../process-response.utility.js';
 
 const DEFAULT_LEASE_SECONDS = 900;
 const TOOL_NAME = 'unit_take';
 const ALLOWED_ROLES = ['worker'] as const;
 
+/**
+ * Reserva la unidad pendiente más antigua con un lease con TTL.
+ *
+ * El claim es un update condicional (`status = 'pending'`): si otro worker
+ * ganó la carrera, se reintenta con la siguiente unidad hasta agotar intentos.
+ */
 export class TakeUnitUseCase {
   private readonly unitRepository: IUnitRepository;
   private readonly projectRepository: IProjectRepository;
@@ -29,7 +39,11 @@ export class TakeUnitUseCase {
   public async execute(
     payload: IUnitTakePayloadDto,
   ): Promise<IProcessResponse<IUnitTakeResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<IUnitTakeResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
 
     try {
@@ -95,20 +109,8 @@ export class TakeUnitUseCase {
         data: { lease_token: null, expires_at: null, unit: null },
       };
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'unit_take', error);
+      return internalErrorResponse();
     }
-  }
-
-  private checkAccess(identity: IIdentityEntity): IProcessResponse<IUnitTakeResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code: 'auth.forbidden', message }],
-    };
   }
 }

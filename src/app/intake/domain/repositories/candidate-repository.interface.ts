@@ -5,6 +5,12 @@ export interface ICandidateWithContentHash {
   contentHash: string | null;
 }
 
+/**
+ * Estado de candidatos y evidencia acumulada por su clave de dedupe.
+ *
+ * `listEvidenceKeys` alimenta la regla de reapertura: un candidato descartado
+ * sólo vuelve si la nueva mención cita una fuente que no estaba registrada.
+ */
 export interface ICandidateRepository {
   findOpenByDedupe(dedupeKey: string, projectId: string | null): ICandidateWithContentHash | null;
   findLatestDecidedByDedupe(

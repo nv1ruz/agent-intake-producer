@@ -40,6 +40,7 @@ import {
   FeedSqliteRepository,
   ProjectSqliteRepository,
   ReceiptSqliteRepository,
+  SqliteUnitOfWork,
   type Store,
   TokenSqliteRepository,
   UnitSqliteRepository,
@@ -84,6 +85,11 @@ function createUnconfiguredSigner(): IReceiptSigner {
   };
 }
 
+/**
+ * Composition root del bounded context `intake`: instancia adaptadores sqlite,
+ * servicios externos, logger y los casos de uso con sus dependencias explícitas.
+ * El adaptador MCP y el bootstrap del proceso consumen este módulo.
+ */
 export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
   const { store } = options;
   const signer = options.signer ?? createUnconfiguredSigner();
@@ -95,6 +101,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
   const candidateRepository = new CandidateSqliteRepository(store);
   const projectRepository = new ProjectSqliteRepository(store);
   const tokenRepository = new TokenSqliteRepository(store);
+  const unitOfWork = new SqliteUnitOfWork(store);
 
   const logger = new JsonLoggerService();
   const segmentRecords = new SegmentRecordsServiceClass(generateId);
@@ -104,7 +111,13 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
   const tokenManager = new TokenManagerService(tokenRepository);
 
   const useCases: IIntakeUseCases = {
-    ingestFeed: new IngestFeedUseCase(feedRepository, segmentRecords, logger, generateId),
+    ingestFeed: new IngestFeedUseCase(
+      feedRepository,
+      segmentRecords,
+      logger,
+      generateId,
+      unitOfWork,
+    ),
     takeUnit: new TakeUnitUseCase(unitRepository, projectRepository, logger, generateId),
     submitUnit: new SubmitUnitUseCase(
       unitRepository,
@@ -117,21 +130,24 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       logger,
       normalizeStatement,
       generateId,
+      unitOfWork,
     ),
-    listCandidates: new ListCandidatesUseCase(candidateRepository, receiptRepository),
+    listCandidates: new ListCandidatesUseCase(candidateRepository, receiptRepository, logger),
     decideCandidate: new DecideCandidateUseCase(
       receiptRepository,
       candidateRepository,
       receiptComposer,
       signer,
       logger,
+      unitOfWork,
     ),
-    getReceipt: new GetReceiptUseCase(receiptRepository),
+    getReceipt: new GetReceiptUseCase(receiptRepository, logger),
     getStatus: new GetStatusUseCase(
       unitRepository,
       receiptRepository,
       candidateRepository,
       feedRepository,
+      logger,
     ),
   };
 

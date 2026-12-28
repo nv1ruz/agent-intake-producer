@@ -31,6 +31,7 @@ function toReceiptEntity(row: IReceiptRow): IReceiptEntity {
   };
 }
 
+/** Implementación sqlite del store append-only de recibos (triggers en `store.ts`). */
 export class ReceiptSqliteRepository implements IReceiptRepository {
   private readonly store: Store;
 

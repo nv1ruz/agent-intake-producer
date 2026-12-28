@@ -5,8 +5,13 @@ import type {
   ICandidateListResultDto,
   ICandidateSummaryDto,
 } from '../../domain/dtos/index.js';
-import type { IIdentityEntity } from '../../domain/entities/index.js';
 import type { ICandidateRepository, IReceiptRepository } from '../../domain/repositories/index.js';
+import type { ILogger } from '../../domain/services/logger.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  logUseCaseError,
+} from '../process-response.utility.js';
 
 const TOOL_NAME = 'candidate_list';
 const ALLOWED_ROLES = ['human', 'reader'] as const;
@@ -26,19 +31,34 @@ function evidenceKey(item: IReceiptEvidenceLike): string {
   return `${item.kind}\u0000${item.origin}\u0000${refKey}\u0000${item.excerpt ?? ''}`;
 }
 
+/**
+ * Vista de la mañana: candidatos abiertos con su evidencia agregada.
+ * Las menciones y la evidencia única salen de todos los recibos
+ * `candidate`/`duplicate` de la misma cadena de dedupe.
+ */
 export class ListCandidatesUseCase {
   private readonly candidateRepository: ICandidateRepository;
   private readonly receiptRepository: IReceiptRepository;
+  private readonly logger: ILogger;
 
-  constructor(candidateRepository: ICandidateRepository, receiptRepository: IReceiptRepository) {
+  constructor(
+    candidateRepository: ICandidateRepository,
+    receiptRepository: IReceiptRepository,
+    logger: ILogger,
+  ) {
     this.candidateRepository = candidateRepository;
     this.receiptRepository = receiptRepository;
+    this.logger = logger;
   }
 
   public async execute(
     payload: ICandidateListPayloadDto,
   ): Promise<IProcessResponse<ICandidateListResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<ICandidateListResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
 
     try {
@@ -99,20 +119,8 @@ export class ListCandidatesUseCase {
         data: { candidates },
       };
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'candidate_list', error);
+      return internalErrorResponse();
     }
-  }
-
-  private checkAccess(identity: IIdentityEntity): IProcessResponse<ICandidateListResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code: 'auth.forbidden', message }],
-    };
   }
 }

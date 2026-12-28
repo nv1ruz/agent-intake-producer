@@ -5,6 +5,13 @@ import type {
   UnitStatus,
 } from '../entities/index.js';
 
+/**
+ * Unidades de trabajo y sus leases.
+ *
+ * `claimUnit` es un compare-and-set sobre `status = 'pending'` (false si otro
+ * worker ganó); `releaseExpiredLeases` devuelve al pool las unidades cuyo
+ * lease venció; `completeUnit` exige el mismo `leaseToken` con el que se tomó.
+ */
 export interface IUnitRepository {
   releaseExpiredLeases(nowIso: string): void;
   findNextPendingUnitId(project: string | null): string | null;

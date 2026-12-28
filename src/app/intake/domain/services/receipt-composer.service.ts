@@ -14,6 +14,7 @@ import {
 import type { IUnitRecordEntryEntity } from '../entities/index.js';
 import type { IFindingRefCheck } from './ref-checker.interface.js';
 
+/** Identidad de servicio que firma los checks de refs; debe diferir del actor del recibo. */
 export const REF_CHECKER_ACTOR: AgentIntakeActor = { type: 'service', id: 'service:ref-checker' };
 
 export interface IClaimDraft {
@@ -157,6 +158,22 @@ function laterIso(a: string, b: string): string {
   return b;
 }
 
+/**
+ * Compone recibos AIR deterministas a partir de los datos internos.
+ *
+ * Invariantes que sostiene:
+ * - la evidencia conserva el `excerpt` literal del record citado;
+ * - `lineage.feed_commitments` lleva los batches de los records citados;
+ * - el `claim_level` se deriva con `highestSupportedAgentIntakeClaimLevel`: el
+ *   ladder es acumulativo (`grounded` exige antes `corroborated`);
+ * - los checks de refs usan `REF_CHECKER_ACTOR`, distinto del actor, para que
+ *   `grounded` nunca sea autoverificación;
+ * - el recibo de decisión lo firma el productor y el humano queda en
+ *   `outcome.acceptance.actor` (el contrato prohíbe la autoaceptación);
+ * - un `duplicate` no lleva `claim_level` y referencia `duplicate_of` en
+ *   `investigation.related`; un candidato que revive apunta al descartado con
+ *   `resurfaced` en `lineage.references` (en `related` el enum no lo admite).
+ */
 export class ReceiptComposerService {
   private readonly generateId: () => string;
 

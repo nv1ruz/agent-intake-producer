@@ -1,7 +1,7 @@
 import type { AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
 import type { ISegmentRecordEntity, IUnitDraftEntity } from '../entities/index.js';
 
-/** Maximum gap between unlinked records of the same container to share a unit. */
+/** Hueco máximo entre records sin links del mismo container para compartir unidad. */
 export const TEMPORAL_BUCKET_GAP_MS = 60 * 60 * 1000;
 
 function containerKey(record: AirFeedRecord): string | null {
@@ -13,6 +13,14 @@ function timeOf(record: ISegmentRecordEntity): number {
   return Date.parse(record.record.occurred_at);
 }
 
+/**
+ * Agrupa los records de un batch en unidades conversacionales.
+ *
+ * `links.thread` y `links.reply_to` unen records aunque estén lejos en el
+ * tiempo; los records sin links se agrupan por container + proyecto y se cortan
+ * cuando el hueco entre consecutivos supera `gapMs`. La segmentación es por
+ * batch: una unidad no cruza batches.
+ */
 export class SegmentRecordsService {
   private readonly generateId: () => string;
 
@@ -20,13 +28,6 @@ export class SegmentRecordsService {
     this.generateId = generateId;
   }
 
-  /**
-   * Groups the records of one batch into units.
-   *
-   * Records linked by `links.thread` / `links.reply_to` join the same unit even
-   * across time. Unlinked records are grouped by container and split whenever
-   * the gap between consecutive records exceeds `gapMs`.
-   */
   public segment(
     records: readonly ISegmentRecordEntity[],
     gapMs: number = TEMPORAL_BUCKET_GAP_MS,

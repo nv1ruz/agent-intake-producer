@@ -1,8 +1,4 @@
-import {
-  type AgentIntakeClaimClass,
-  type AgentIntakeReceipt,
-  validateAgentIntakeReceipt,
-} from '@nv1ruz/agent-intake-receipt';
+import type { AgentIntakeClaimClass, AgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import {
   EProcessStatus,
   type IProcessIssue,
@@ -13,7 +9,6 @@ import type {
   IUnitSubmitReceiptSummaryDto,
   IUnitSubmitResultDto,
 } from '../../domain/dtos/index.js';
-import type { IIdentityEntity } from '../../domain/entities/index.js';
 import type {
   ICandidateRepository,
   IProjectRepository,
@@ -28,10 +23,22 @@ import type {
   ReceiptComposerService,
 } from '../../domain/services/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
+import type { IUnitOfWork } from '../../domain/services/unit-of-work.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  invalidResponse,
+  logUseCaseError,
+  receiptValidationIssues,
+} from '../process-response.utility.js';
 import { withWriteLock } from '../write-lock.js';
 
 const TOOL_NAME = 'unit_submit';
 const ALLOWED_ROLES = ['worker'] as const;
+
+// El lease se pierde cuando `completeUnit` no afecta filas: se usa una excepción
+// interna para revertir la transacción de escrituras antes de responder INVALID.
+class LeaseLostError extends Error {}
 
 interface IDedupePlan {
   mode: 'new' | 'duplicate' | 'reopen';
@@ -54,6 +61,16 @@ function earlierIso(a: string, b: string): string {
   return b;
 }
 
+/**
+ * Procesa la propuesta de un agente sobre una unidad en lease.
+ *
+ * El agente manda contenido (claims o noise), no el recibo: el actor, el
+ * lineage con `feed_commitments`, los timestamps y la firma los compone el
+ * productor. La verificación de refs corre acá con identidad
+ * `service:ref-checker`, así un `grounded` nunca es autoverificación.
+ * Los rechazos de validación no escriben ni cierran la unidad: el agente
+ * reintenta con el mismo lease hasta el TTL.
+ */
 export class SubmitUnitUseCase {
   private readonly unitRepository: IUnitRepository;
   private readonly projectRepository: IProjectRepository;
@@ -65,6 +82,7 @@ export class SubmitUnitUseCase {
   private readonly logger: ILogger;
   private readonly normalizeStatement: NormalizeStatementService;
   private readonly generateId: () => string;
+  private readonly unitOfWork: IUnitOfWork;
 
   constructor(
     unitRepository: IUnitRepository,
@@ -77,6 +95,7 @@ export class SubmitUnitUseCase {
     logger: ILogger,
     normalizeStatement: NormalizeStatementService,
     generateId: () => string,
+    unitOfWork: IUnitOfWork,
   ) {
     this.unitRepository = unitRepository;
     this.projectRepository = projectRepository;
@@ -88,12 +107,17 @@ export class SubmitUnitUseCase {
     this.logger = logger;
     this.normalizeStatement = normalizeStatement;
     this.generateId = generateId;
+    this.unitOfWork = unitOfWork;
   }
 
   public async execute(
     payload: IUnitSubmitPayloadDto,
   ): Promise<IProcessResponse<IUnitSubmitResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<IUnitSubmitResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
 
     try {
@@ -105,10 +129,13 @@ export class SubmitUnitUseCase {
 
         const unit = this.unitRepository.findLeasedUnitByToken(leaseToken);
         if (!unit) {
-          return this.invalid('lease.invalid', 'lease token does not match a leased unit');
+          return invalidResponse('lease.invalid', 'lease token does not match a leased unit');
         }
         if (unit.leaseExpiresAt && unit.leaseExpiresAt <= issuedAt) {
-          return this.invalid('lease.expired', 'the unit lease has expired; take the unit again');
+          return invalidResponse(
+            'lease.expired',
+            'the unit lease has expired; take the unit again',
+          );
         }
 
         const unitRecords = this.unitRepository.listUnitRecordEntries(unit.id);
@@ -232,7 +259,7 @@ export class SubmitUnitUseCase {
           });
         }
 
-        const contractIssues = pending.flatMap((item) => this.validationIssues(item.receipt));
+        const contractIssues = pending.flatMap((item) => receiptValidationIssues(item.receipt));
         if (contractIssues.length > 0) {
           return {
             status: EProcessStatus.INVALID,
@@ -244,7 +271,7 @@ export class SubmitUnitUseCase {
         const signedPending: IPendingReceipt[] = [];
         for (const item of pending) {
           const signed = await this.signer.sign(item.receipt, issuedAt);
-          const signedIssues = this.validationIssues(signed);
+          const signedIssues = receiptValidationIssues(signed);
           if (signedIssues.length > 0) {
             return {
               status: EProcessStatus.INVALID,
@@ -261,40 +288,53 @@ export class SubmitUnitUseCase {
           content_hash: receipt.integrity?.content_hash.value ?? '',
         }));
 
-        for (const { receipt, draft, plan } of signedPending) {
-          this.receiptRepository.save({
-            receiptId: receipt.receipt_id,
-            unitId: unit.id,
-            parentReceiptId: null,
-            candidateId: plan?.candidateId ?? null,
-            dedupeKey: plan?.dedupeKey ?? null,
-            projectId: unit.projectId,
-            claimLevel: receipt.outcome.claim_level ?? null,
-            contentHash: receipt.integrity?.content_hash.value ?? null,
-            receipt,
-            createdAt: issuedAt,
-          });
-          if (plan && draft) {
-            if (plan.insertCandidate) {
-              this.candidateRepository.insert({
-                id: plan.candidateId,
-                projectId: unit.projectId,
-                dedupeKey: plan.dedupeKey,
-                status: 'open',
+        // Recibos, estado de candidatos y cierre de la unidad son una sola unidad
+        // atómica: o queda todo o no queda nada.
+        try {
+          this.unitOfWork.run(() => {
+            for (const { receipt, draft, plan } of signedPending) {
+              this.receiptRepository.save({
                 receiptId: receipt.receipt_id,
-                statement: draft.statement,
-                claimClass: draft.className,
+                unitId: unit.id,
+                parentReceiptId: null,
+                candidateId: plan?.candidateId ?? null,
+                dedupeKey: plan?.dedupeKey ?? null,
+                projectId: unit.projectId,
+                claimLevel: receipt.outcome.claim_level ?? null,
+                contentHash: receipt.integrity?.content_hash.value ?? null,
+                receipt,
                 createdAt: issuedAt,
-                updatedAt: issuedAt,
               });
+              if (plan && draft) {
+                if (plan.insertCandidate) {
+                  this.candidateRepository.insert({
+                    id: plan.candidateId,
+                    projectId: unit.projectId,
+                    dedupeKey: plan.dedupeKey,
+                    status: 'open',
+                    receiptId: receipt.receipt_id,
+                    statement: draft.statement,
+                    claimClass: draft.className,
+                    createdAt: issuedAt,
+                    updatedAt: issuedAt,
+                  });
+                }
+                this.candidateRepository.recordEvidence(
+                  plan.candidateId,
+                  plan.evidenceKeys,
+                  issuedAt,
+                );
+              }
             }
-            this.candidateRepository.recordEvidence(plan.candidateId, plan.evidenceKeys, issuedAt);
-          }
-        }
 
-        const done = this.unitRepository.completeUnit(unit.id, leaseToken, issuedAt);
-        if (!done) {
-          return this.invalid('lease.invalid', 'lease token does not match a leased unit');
+            const done = this.unitRepository.completeUnit(unit.id, leaseToken, issuedAt);
+            if (!done) throw new LeaseLostError();
+          });
+        } catch (error) {
+          if (error instanceof LeaseLostError) {
+            return invalidResponse('lease.invalid', 'lease token does not match a leased unit');
+          }
+          throw error;
         }
 
         this.logger.event('info', 'unit.submitted', {
@@ -310,10 +350,8 @@ export class SubmitUnitUseCase {
         };
       });
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'unit_submit', error);
+      return internalErrorResponse();
     }
   }
 
@@ -386,29 +424,5 @@ export class SubmitUnitUseCase {
       evidenceKeys: keys,
       insertCandidate: false,
     };
-  }
-
-  private validationIssues(receipt: AgentIntakeReceipt): IProcessIssue[] {
-    const result = validateAgentIntakeReceipt(receipt);
-    if (result.ok) return [];
-    return result.issues.map((issue) => ({
-      code: issue.code,
-      message: issue.message,
-      path: issue.path,
-    }));
-  }
-
-  private invalid(code: string, message: string): IProcessResponse<IUnitSubmitResultDto> {
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code, message }],
-    };
-  }
-
-  private checkAccess(identity: IIdentityEntity): IProcessResponse<IUnitSubmitResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return this.invalid('auth.forbidden', message);
   }
 }

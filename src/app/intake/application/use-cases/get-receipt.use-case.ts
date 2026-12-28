@@ -1,33 +1,44 @@
 import { EProcessStatus, type IProcessResponse } from '../../../../common/interfaces/index.js';
 import type { IReceiptGetPayloadDto, IReceiptGetResultDto } from '../../domain/dtos/index.js';
-import type { IIdentityEntity } from '../../domain/entities/index.js';
 import type { IReceiptRepository } from '../../domain/repositories/index.js';
+import type { ILogger } from '../../domain/services/logger.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  invalidResponse,
+  logUseCaseError,
+} from '../process-response.utility.js';
 
 const TOOL_NAME = 'receipt_get';
 const ALLOWED_ROLES = ['human', 'reader'] as const;
 
+/**
+ * Devuelve un recibo guardado tal cual, sin re-serializar ni re-firmar: el
+ * consumidor lo verifica offline con `air-verify`.
+ */
 export class GetReceiptUseCase {
   private readonly receiptRepository: IReceiptRepository;
+  private readonly logger: ILogger;
 
-  constructor(receiptRepository: IReceiptRepository) {
+  constructor(receiptRepository: IReceiptRepository, logger: ILogger) {
     this.receiptRepository = receiptRepository;
+    this.logger = logger;
   }
 
   public async execute(
     payload: IReceiptGetPayloadDto,
   ): Promise<IProcessResponse<IReceiptGetResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<IReceiptGetResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
 
     try {
       const row = this.receiptRepository.findById(payload.receipt_id);
       if (!row) {
-        const message = `receipt ${payload.receipt_id} was not found`;
-        return {
-          status: EProcessStatus.INVALID,
-          message,
-          issues: [{ code: 'receipt.not_found', message }],
-        };
+        return invalidResponse('receipt.not_found', `receipt ${payload.receipt_id} was not found`);
       }
       return {
         status: EProcessStatus.SUCCESS,
@@ -35,20 +46,8 @@ export class GetReceiptUseCase {
         data: { receipt: row.receipt },
       };
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'receipt_get', error);
+      return internalErrorResponse();
     }
-  }
-
-  private checkAccess(identity: IIdentityEntity): IProcessResponse<IReceiptGetResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code: 'auth.forbidden', message }],
-    };
   }
 }

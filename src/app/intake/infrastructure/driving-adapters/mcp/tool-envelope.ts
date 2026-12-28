@@ -6,9 +6,10 @@ import {
 } from '../../../../../common/interfaces/index.js';
 import type { IIdentityEntity } from '../../../domain/entities/index.js';
 import { canUse, type ToolName } from './tool-catalog.js';
-import type { IToolEnvelope, IToolFailure, IToolIssue } from './tool-definition.interface.js';
+import type { IToolEnvelope, IToolFailure } from './tool-definition.interface.js';
 
-export function inputIssues(error: z.ZodError): IToolIssue[] {
+/** Traduce issues de zod a issues de proceso (`input.invalid` con path). */
+export function inputIssues(error: z.ZodError): IProcessIssue[] {
   return error.issues.map((issue) => ({
     code: 'input.invalid',
     message: issue.message,
@@ -20,10 +21,11 @@ export function ok<T extends object>(data: T): { ok: true } & T {
   return { ...data, ok: true };
 }
 
-export function fail(issue: IToolIssue | IToolIssue[]): IToolFailure {
+export function fail(issue: IProcessIssue | IProcessIssue[]): IToolFailure {
   return { ok: false, issues: Array.isArray(issue) ? issue : [issue] };
 }
 
+/** Mapea `IProcessResponse` al envelope que consume el cliente: `{ok}` o `{ok:false, issues}`. */
 export function toEnvelope<T extends object>(response: IProcessResponse<T>): IToolEnvelope<T> {
   if (response.status === EProcessStatus.SUCCESS) {
     return ok((response.data ?? {}) as T);
@@ -40,6 +42,7 @@ export function toEnvelope<T extends object>(response: IProcessResponse<T>): ITo
   return fail(issues);
 }
 
+/** Aplica el filtro de rol y convierte una excepción inesperada en `internal`. */
 export async function runTool<T extends object>(
   identity: IIdentityEntity,
   tool: ToolName,

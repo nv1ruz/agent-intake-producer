@@ -17,44 +17,68 @@ import type { IFeedIngestPayloadDto, IFeedIngestResultDto } from '../../domain/d
 import type {
   IFeedBatchEntity,
   IFeedRecordEntity,
-  IIdentityEntity,
   ISegmentRecordEntity,
   IUnitEntity,
 } from '../../domain/entities/index.js';
 import type { IFeedRepository } from '../../domain/repositories/index.js';
 import type { SegmentRecordsService } from '../../domain/services/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
+import type { IUnitOfWork } from '../../domain/services/unit-of-work.interface.js';
+import {
+  forbiddenForRole,
+  internalErrorResponse,
+  invalidFromIssues,
+  invalidResponse,
+  logUseCaseError,
+} from '../process-response.utility.js';
 import { withWriteLock } from '../write-lock.js';
 
 const TOOL_NAME = 'feed_ingest';
 const ALLOWED_ROLES = ['ingest'] as const;
 
+// Clave en memoria para deduplicar dentro de la misma llamada; no se persiste.
 function sourceKey(record: AirFeedRecord): string {
   return `${record.source.system}\u0000${record.source.type}\u0000${record.source.id}`;
 }
 
+/**
+ * Ingesta de records de un canal: valida contra `air-feed/v1`, arma un batch
+ * con su commitment Merkle y crea las unidades.
+ *
+ * Es idempotente por identidad de origen (`source.system/type/id`): reintentos
+ * no crean batches ni records nuevos. Todo el camino de escritura corre bajo
+ * `withWriteLock` porque el hashing/commitment es async y el chequeo de
+ * duplicados no puede intercalarse con otra ingesta.
+ */
 export class IngestFeedUseCase {
   private readonly feedRepository: IFeedRepository;
   private readonly segmentRecords: SegmentRecordsService;
   private readonly logger: ILogger;
   private readonly generateId: () => string;
+  private readonly unitOfWork: IUnitOfWork;
 
   constructor(
     feedRepository: IFeedRepository,
     segmentRecords: SegmentRecordsService,
     logger: ILogger,
     generateId: () => string,
+    unitOfWork: IUnitOfWork,
   ) {
     this.feedRepository = feedRepository;
     this.segmentRecords = segmentRecords;
     this.logger = logger;
     this.generateId = generateId;
+    this.unitOfWork = unitOfWork;
   }
 
   public async execute(
     payload: IFeedIngestPayloadDto,
   ): Promise<IProcessResponse<IFeedIngestResultDto>> {
-    const forbidden = this.checkAccess(payload.identity);
+    const forbidden = forbiddenForRole<IFeedIngestResultDto>(
+      payload.identity,
+      TOOL_NAME,
+      ALLOWED_ROLES,
+    );
     if (forbidden) return forbidden;
 
     try {
@@ -76,11 +100,7 @@ export class IngestFeedUseCase {
           }
         });
         if (issues.length > 0) {
-          return {
-            status: EProcessStatus.INVALID,
-            message: issues[0]?.message ?? 'Invalid feed records',
-            issues,
-          };
+          return invalidFromIssues(issues, 'Invalid feed records');
         }
 
         const seenInCall = new Set<string>();
@@ -114,17 +134,16 @@ export class IngestFeedUseCase {
 
         const times = fresh.map((record) => Date.parse(record.occurred_at));
         if (times.some((time) => Number.isNaN(time))) {
-          return {
-            status: EProcessStatus.INVALID,
-            message: 'occurred_at is not a valid timestamp',
-            issues: [
+          return invalidFromIssues(
+            [
               {
                 code: 'feed.occurred_at',
                 message: 'occurred_at is not a valid timestamp',
                 path: '/records',
               },
             ],
-          };
+            'occurred_at is not a valid timestamp',
+          );
         }
         const minTime = Math.min(...times);
         const maxTime = Math.max(...times);
@@ -148,28 +167,21 @@ export class IngestFeedUseCase {
 
         const documentValidation = validateAirFeedDocument(document);
         if (!documentValidation.ok) {
-          return {
-            status: EProcessStatus.INVALID,
-            message: documentValidation.issues[0]?.message ?? 'Invalid feed document',
-            issues: documentValidation.issues.map((issue) => ({
+          return invalidFromIssues(
+            documentValidation.issues.map((issue) => ({
               code: issue.code,
               message: issue.message,
               path: issue.path,
             })),
-          };
+            'Invalid feed document',
+          );
         }
         const commitmentValid = await verifyAirFeedCommitment(document);
         if (!commitmentValid) {
-          return {
-            status: EProcessStatus.INVALID,
-            message: 'recomputed feed commitment root does not match the document commitment',
-            issues: [
-              {
-                code: 'feed.commitment_mismatch',
-                message: 'recomputed feed commitment root does not match the document commitment',
-              },
-            ],
-          };
+          return invalidResponse(
+            'feed.commitment_mismatch',
+            'recomputed feed commitment root does not match the document commitment',
+          );
         }
 
         const now = new Date().toISOString();
@@ -212,7 +224,10 @@ export class IngestFeedUseCase {
           createdAt: now,
         };
 
-        this.feedRepository.saveBatch(batch, recordEntities, unitEntities);
+        // Batch, records y unidades se escriben en una sola transacción.
+        this.unitOfWork.run(() => {
+          this.feedRepository.saveBatch(batch, recordEntities, unitEntities);
+        });
 
         this.logger.event('info', 'feed.ingested', {
           batch_id: batchId,
@@ -236,20 +251,8 @@ export class IngestFeedUseCase {
         };
       });
     } catch (error) {
-      return {
-        status: EProcessStatus.ERROR,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      logUseCaseError(this.logger, 'feed_ingest', error);
+      return internalErrorResponse();
     }
-  }
-
-  private checkAccess(identity: IIdentityEntity): IProcessResponse<IFeedIngestResultDto> | null {
-    if ((ALLOWED_ROLES as readonly string[]).includes(identity.role)) return null;
-    const message = `identity '${identity.id}' with role '${identity.role}' cannot call '${TOOL_NAME}'`;
-    return {
-      status: EProcessStatus.INVALID,
-      message,
-      issues: [{ code: 'auth.forbidden', message }],
-    };
   }
 }
