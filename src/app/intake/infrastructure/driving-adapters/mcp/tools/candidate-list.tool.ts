@@ -5,9 +5,15 @@ import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
 import { CLAIM_CLASSES, IdSchema } from './shared-schemas.js';
 
 export const CandidateListInputSchema = z.strictObject({
-  project: IdSchema.optional(),
-  class: z.enum(CLAIM_CLASSES).optional(),
-  limit: z.number().int().min(1).max(200).optional(),
+  project: IdSchema.optional().describe('Only list candidates of this project id.'),
+  class: z.enum(CLAIM_CLASSES).optional().describe('Only list candidates of this claim class.'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Maximum number of candidates to return (1..200); default 50.'),
 });
 
 export function createCandidateListTool(useCases: IIntakeUseCases): IToolDefinition {

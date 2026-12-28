@@ -5,7 +5,7 @@ import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
 import { IdSchema } from './shared-schemas.js';
 
 export const ReceiptGetInputSchema = z.strictObject({
-  receipt_id: IdSchema,
+  receipt_id: IdSchema.describe('receipt_id of the stored AIR receipt to fetch.'),
 });
 
 export function createReceiptGetTool(useCases: IIntakeUseCases): IToolDefinition {

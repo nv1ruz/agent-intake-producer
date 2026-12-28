@@ -145,6 +145,17 @@ describe('MCP producer server', () => {
         expect(feedSchema, `feed_ingest schema must describe ${field}`).toContain(`"${field}"`);
       }
       expect(feedTool?.inputSchema.required).toEqual(expect.arrayContaining(['source', 'records']));
+      const feedProperties = feedTool?.inputSchema.properties as Record<
+        string,
+        { description?: string; items?: { properties?: Record<string, { description?: string }> } }
+      >;
+      expect(feedProperties.records?.description).toContain('Records observed');
+      expect(feedProperties.records?.items?.properties?.text?.description).toBeTruthy();
+      expect(feedProperties.records?.items?.properties?.occurred_at?.description).toBeTruthy();
+      expect(
+        (feedProperties.source as { properties?: Record<string, { description?: string }> })
+          .properties?.system?.description,
+      ).toBeTruthy();
 
       const workerTools = await worker.client.listTools();
       const submitTool = workerTools.tools.find((tool) => tool.name === 'unit_submit');
@@ -164,6 +175,10 @@ describe('MCP producer server', () => {
       ]) {
         expect(submitSchema, `unit_submit schema must describe ${field}`).toContain(`"${field}"`);
       }
+      expect(submitSchema).toContain('Literal substring of the cited record text.');
+      expect(submitSchema).toContain('The claim in one sentence');
+      expect(submitSchema).toContain('Lease token returned by unit_take.');
+      expect(submitSchema).toContain('Marks the unit as having no actionable claim.');
 
       const humanTools = await human.client.listTools();
       const listTool = humanTools.tools.find((tool) => tool.name === 'candidate_list');
@@ -171,6 +186,7 @@ describe('MCP producer server', () => {
       expect(listSchema).toContain('"limit"');
       expect(listSchema).toContain('"maximum"');
       expect(listSchema).toContain('"project"');
+      expect(listSchema).toContain('Maximum number of candidates to return');
       const decideTool = humanTools.tools.find((tool) => tool.name === 'candidate_decide');
       const decideSchema = JSON.stringify(decideTool?.inputSchema ?? {});
       expect(decideSchema).toContain('"receipt_id"');

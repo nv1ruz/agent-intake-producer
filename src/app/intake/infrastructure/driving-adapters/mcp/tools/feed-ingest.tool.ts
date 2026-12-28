@@ -5,9 +5,19 @@ import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
 import { ExternalReferenceSchema, FeedRecordSchema, FeedScopeSchema } from './shared-schemas.js';
 
 export const FeedIngestInputSchema = z.strictObject({
-  source: ExternalReferenceSchema,
-  scope: FeedScopeSchema.optional(),
-  records: z.array(FeedRecordSchema).min(1).max(10000),
+  source: ExternalReferenceSchema.describe(
+    'Source of the batch, e.g. the Discord channel or mailbox being ingested.',
+  ),
+  scope: FeedScopeSchema.optional().describe(
+    'Optional scope of the batch, including the project it belongs to.',
+  ),
+  records: z
+    .array(FeedRecordSchema)
+    .min(1)
+    .max(10000)
+    .describe(
+      'Records observed in the source; at least one. Records already stored (by source identity) are skipped.',
+    ),
 });
 
 export function createFeedIngestTool(useCases: IIntakeUseCases): IToolDefinition {

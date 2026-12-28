@@ -16,53 +16,89 @@ export const IdSchema = z.string().min(1).max(512).regex(NON_BLANK);
 export const TimestampSchema = z.iso.datetime({ offset: true });
 export const MetadataSchema = z.record(z.string(), z.unknown());
 
-export const DigestSchema = z.strictObject({
-  algorithm: ShortStringSchema,
-  value: z.string().min(1).max(8192),
-  encoding: z.enum(DIGEST_ENCODINGS).optional(),
-});
+export const DigestSchema = z
+  .strictObject({
+    algorithm: ShortStringSchema.describe('Digest algorithm, e.g. sha256.'),
+    value: z.string().min(1).max(8192).describe('Digest value in the declared encoding.'),
+    encoding: z.enum(DIGEST_ENCODINGS).optional().describe('Encoding of value; hex when omitted.'),
+  })
+  .describe('Content digest attached to a reference or record.');
 
 /** `AgentIntakeExternalReference` de AIR. */
-export const ExternalReferenceSchema = z.strictObject({
-  system: ShortStringSchema,
-  type: ShortStringSchema,
-  id: IdSchema,
-  uri: z.string().min(1).max(8192).optional(),
-  version: ShortStringSchema.optional(),
-  digest: DigestSchema.optional(),
-  metadata: MetadataSchema.optional(),
-});
+export const ExternalReferenceSchema = z
+  .strictObject({
+    system: ShortStringSchema.describe(
+      'Owning namespace or protocol, e.g. discord, email, git, github.',
+    ),
+    type: ShortStringSchema.describe('Reference kind inside the namespace, e.g. message, file.'),
+    id: IdSchema.describe(
+      'Identifier inside the namespace, e.g. message id or repository-relative file path.',
+    ),
+    uri: z
+      .string()
+      .min(1)
+      .max(8192)
+      .optional()
+      .describe('Optional URI pointing at the referenced artifact.'),
+    version: ShortStringSchema.optional().describe(
+      'Version the reference points at; for git findings, the commit sha.',
+    ),
+    digest: DigestSchema.optional().describe('Optional digest of the referenced content.'),
+    metadata: MetadataSchema.optional().describe('Optional extra metadata for the reference.'),
+  })
+  .describe('Reference to an artifact in a system of record.');
+
+/** `AirFeedRecordLinks` de `air-feed/v1`. */
+export const FeedRecordLinksSchema = z
+  .strictObject({
+    reply_to: IdSchema.optional().describe('Record id this record replies to, inside the batch.'),
+    thread: IdSchema.optional().describe('Record id of the thread this record belongs to.'),
+  })
+  .describe('Links between records of the same batch.');
+
+export const FeedAuthorSchema = z
+  .strictObject({
+    type: z.enum(ACTOR_TYPES).describe('Actor kind: human, agent, service, team, system or other.'),
+    id: IdSchema.describe('Stable identifier of the author in its own system.'),
+    display_name: ShortStringSchema.optional().describe('Optional human-readable author name.'),
+    metadata: MetadataSchema.optional().describe('Optional extra metadata about the author.'),
+  })
+  .describe('Who wrote the record.');
 
 /** `AirFeedRecord` de `air-feed/v1`. */
-export const FeedRecordLinksSchema = z.strictObject({
-  reply_to: IdSchema.optional(),
-  thread: IdSchema.optional(),
-});
-
-export const FeedAuthorSchema = z.strictObject({
-  type: z.enum(ACTOR_TYPES),
-  id: IdSchema,
-  display_name: ShortStringSchema.optional(),
-  metadata: MetadataSchema.optional(),
-});
-
-export const FeedRecordSchema = z.strictObject({
-  id: IdSchema,
-  source: ExternalReferenceSchema,
-  container: ExternalReferenceSchema.optional(),
-  author: FeedAuthorSchema.optional(),
-  occurred_at: TimestampSchema,
-  text: LongStringSchema,
-  kind: ShortStringSchema.optional(),
-  links: FeedRecordLinksSchema.optional(),
-  refs: z.array(ExternalReferenceSchema).max(1000).optional(),
-  digest: DigestSchema.optional(),
-  metadata: MetadataSchema.optional(),
-});
+export const FeedRecordSchema = z
+  .strictObject({
+    id: IdSchema.describe('Unique record id inside the batch.'),
+    source: ExternalReferenceSchema.describe('Reference to this exact record in its origin.'),
+    container: ExternalReferenceSchema.optional().describe(
+      'Channel, thread, mailbox or stream the record lives in.',
+    ),
+    author: FeedAuthorSchema.optional().describe('Author of the record.'),
+    occurred_at: TimestampSchema.describe(
+      'RFC 3339 timestamp of the observation; carries its own offset or Z.',
+    ),
+    text: LongStringSchema.describe('Plain text of the observation; claims are never put here.'),
+    kind: ShortStringSchema.optional().describe(
+      'Record kind, e.g. message, log_line, email, ticket_comment.',
+    ),
+    links: FeedRecordLinksSchema.optional().describe('Links to other records of the batch.'),
+    refs: z
+      .array(ExternalReferenceSchema)
+      .max(1000)
+      .optional()
+      .describe('Additional references the record points at.'),
+    digest: DigestSchema.optional().describe('Optional digest of the record text.'),
+    metadata: MetadataSchema.optional().describe('Optional source-specific metadata.'),
+  })
+  .describe('One observed unit, normalized and uninterpreted: no claim, no class, no judgment.');
 
 /** `AirFeedScope` de `air-feed/v1`. */
-export const FeedScopeSchema = z.strictObject({
-  project: ExternalReferenceSchema.optional(),
-  note: LongStringSchema.optional(),
-  metadata: MetadataSchema.optional(),
-});
+export const FeedScopeSchema = z
+  .strictObject({
+    project: ExternalReferenceSchema.optional().describe(
+      'Project the batch belongs to; its id selects the repository used for investigation.',
+    ),
+    note: LongStringSchema.optional().describe('Free-form note about the scope.'),
+    metadata: MetadataSchema.optional().describe('Optional extra scope metadata.'),
+  })
+  .describe('What the batch covers; project scope decides which repo verifies findings.');

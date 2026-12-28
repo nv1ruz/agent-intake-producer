@@ -5,8 +5,14 @@ import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
 import { IdSchema } from './shared-schemas.js';
 
 export const UnitTakeInputSchema = z.strictObject({
-  project: IdSchema.optional(),
-  lease_seconds: z.number().int().min(1).max(86400).optional(),
+  project: IdSchema.optional().describe('Only take a unit belonging to this project id.'),
+  lease_seconds: z
+    .number()
+    .int()
+    .min(1)
+    .max(86400)
+    .optional()
+    .describe('Lease duration in seconds (1..86400); default 900.'),
 });
 
 export function createUnitTakeTool(useCases: IIntakeUseCases): IToolDefinition {

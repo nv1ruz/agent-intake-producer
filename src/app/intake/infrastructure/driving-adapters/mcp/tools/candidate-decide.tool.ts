@@ -5,9 +5,11 @@ import { fail, inputIssues, runTool, toEnvelope } from '../tool-envelope.js';
 import { IdSchema, LongStringSchema } from './shared-schemas.js';
 
 export const CandidateDecideInputSchema = z.strictObject({
-  receipt_id: IdSchema,
-  decision: z.enum(['accepted', 'rejected']),
-  notes: LongStringSchema.optional(),
+  receipt_id: IdSchema.describe('receipt_id of the open candidate to decide on.'),
+  decision: z
+    .enum(['accepted', 'rejected'])
+    .describe('accepted to take the candidate or rejected to dismiss it.'),
+  notes: LongStringSchema.optional().describe('Optional human note recorded on the decision.'),
 });
 
 export function createCandidateDecideTool(useCases: IIntakeUseCases): IToolDefinition {
