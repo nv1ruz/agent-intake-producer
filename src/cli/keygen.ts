@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -9,7 +9,16 @@ export interface GeneratedKey {
   public_key: string;
 }
 
-export function generateSigningKey(outPath: string, keyId = 'producer-1'): GeneratedKey {
+export function generateSigningKey(
+  outPath: string,
+  keyId = 'producer-1',
+  options: { force?: boolean } = {},
+): GeneratedKey {
+  if (existsSync(outPath) && !options.force) {
+    throw new Error(
+      `refusing to overwrite existing key file ${outPath}; pass --force to replace it`,
+    );
+  }
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   mkdirSync(dirname(outPath), { recursive: true });
@@ -39,10 +48,11 @@ function parseFlags(args: string[]): Record<string, string> {
 }
 
 function main(argv: string[]): number {
-  const flags = parseFlags(argv);
+  const force = argv.includes('--force');
+  const flags = parseFlags(argv.filter((arg) => arg !== '--force'));
   const out = flags.out ?? 'store/signing.pem';
   const keyId = flags['key-id'] ?? 'producer-1';
-  const generated = generateSigningKey(out, keyId);
+  const generated = generateSigningKey(out, keyId, { force });
   console.log(JSON.stringify(generated, null, 2));
   return 0;
 }

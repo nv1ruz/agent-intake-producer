@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type AgentIntakeClaimClass,
   type AgentIntakeFeedCommitment,
@@ -25,6 +26,7 @@ import {
 } from '../candidates/state.js';
 import { logEvent } from '../log.js';
 import type { Store } from '../store/db.js';
+import { withWriteLock } from '../store/lock.js';
 import { type Envelope, fail, type Issue, ok, runTool } from './envelope.js';
 
 const CLAIM_CLASSES = ['bug', 'feature', 'question', 'docs_gap', 'incident'] as const;
@@ -139,229 +141,248 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
     identity: Identity,
     rawInput: unknown,
   ): Promise<Envelope<UnitSubmitResult>> {
-    return runTool(identity, 'unit_submit', async () => {
-      const parsed = InputSchema.safeParse(rawInput);
-      if (!parsed.success) {
-        return fail(
-          parsed.error.issues.map((issue) => ({
-            code: 'input.invalid',
-            message: issue.message,
-            path: `/${issue.path.map(String).join('/')}`,
-          })),
-        );
-      }
-
-      const { lease_token: leaseToken, result } = parsed.data;
-      const now = new Date();
-      const issuedAt = now.toISOString();
-
-      const unit = store.db
-        .prepare(
-          "select id, project_id, lease_expires_at, updated_at from units where lease_token = ? and status = 'leased'",
-        )
-        .get(leaseToken) as
-        | {
-            id: string;
-            project_id: string | null;
-            lease_expires_at: string | null;
-            updated_at: string;
-          }
-        | undefined;
-      if (!unit) {
-        return fail({
-          code: 'lease.invalid',
-          message: 'lease token does not match a leased unit',
-        });
-      }
-      if (unit.lease_expires_at && unit.lease_expires_at <= issuedAt) {
-        return fail({
-          code: 'lease.expired',
-          message: 'the unit lease has expired; take the unit again',
-        });
-      }
-
-      const unitRecords = loadUnitRecords(store, unit.id);
-      const recordsByUid = new Map(unitRecords.map((entry) => [entry.uid, entry]));
-      const startedAt = earlierIso(unit.updated_at, issuedAt);
-      const project = unit.project_id
-        ? (store.db
-            .prepare('select repo, branch from projects where id = ?')
-            .get(unit.project_id) as { repo: string; branch: string } | undefined)
-        : undefined;
-
-      const issues: Issue[] = [];
-      const drafts: ClaimDraft[] = [];
-
-      if ('claims' in result) {
-        (result.claims as ClaimInput[]).forEach((claim, claimIndex) => {
-          const citations: ClaimDraft['citations'] = [];
-          claim.evidence.forEach((evidence, evidenceIndex) => {
-            const path = `/result/claims/${claimIndex}/evidence/${evidenceIndex}`;
-            const entry = recordsByUid.get(evidence.record_uid);
-            if (!entry) {
-              issues.push({
-                code: 'evidence.record_not_in_unit',
-                message: `record ${evidence.record_uid} is not part of the unit`,
-                path,
-              });
-              return;
-            }
-            if (!entry.record.text.includes(evidence.excerpt)) {
-              issues.push({
-                code: 'evidence.excerpt_not_literal',
-                message: 'excerpt must be a literal substring of the record text',
-                path: `${path}/excerpt`,
-              });
-              return;
-            }
-            citations.push({ entry, excerpt: evidence.excerpt });
-          });
-          drafts.push({
-            statement: claim.statement,
-            className: claim.class as AgentIntakeClaimClass,
-            verdict: claim.verdict,
-            findings: (claim.findings ?? []).map((finding) => ({
-              ref: finding.ref,
-              note: finding.note,
-              ...(finding.symbol ? { symbol: finding.symbol } : {}),
+    return runTool(identity, 'unit_submit', () =>
+      withWriteLock(async () => {
+        const parsed = InputSchema.safeParse(rawInput);
+        if (!parsed.success) {
+          return fail(
+            parsed.error.issues.map((issue) => ({
+              code: 'input.invalid',
+              message: issue.message,
+              path: `/${issue.path.map(String).join('/')}`,
             })),
-            missing: claim.missing ?? [],
-            citations,
-          });
-        });
-      }
-
-      if (issues.length > 0) return fail(issues);
-
-      const actor = { type: identity.type, id: identity.id };
-      const params = {
-        actor,
-        unitId: unit.id,
-        unitRecords,
-        startedAt,
-        issuedAt,
-      };
-
-      interface PendingReceipt {
-        receipt: AgentIntakeReceipt;
-        draft: ClaimDraft | null;
-        plan: DedupePlan | null;
-      }
-
-      const pending: PendingReceipt[] = [];
-      if ('claims' in result) {
-        for (const draft of drafts) {
-          const sourceKeys = draft.citations.map((citation) =>
-            sourceKey(citation.entry.record.source),
           );
-          const plan = resolveDedupe(store, unit.project_id, draft.statement, sourceKeys);
-          const refChecks = draft.findings.map((finding) =>
-            checkFindingRef(project?.repo ?? null, project?.branch ?? null, finding.ref),
-          );
-          const link = plan.referenceReceiptId
-            ? {
-                receiptId: plan.referenceReceiptId,
-                ...(plan.referenceContentHash ? { contentHash: plan.referenceContentHash } : {}),
-              }
-            : null;
-          const receipt = composeClaimReceipt({
-            ...params,
-            draft,
-            refChecks,
-            ...(plan.mode === 'duplicate' && link ? { duplicateOf: link } : {}),
-            ...(plan.mode === 'reopen' && link ? { resurfacedFrom: link } : {}),
-          });
-          pending.push({ receipt, draft, plan });
         }
-      } else {
-        pending.push({
-          receipt: composeNoiseReceipt({
-            ...params,
-            draft: {
-              statement: result.statement,
-              className: result.class as AgentIntakeClaimClass,
-              summary: result.summary,
-            },
-          }),
-          draft: null,
-          plan: null,
-        });
-      }
 
-      const contractIssues = pending.flatMap((item) => validationIssues(item.receipt));
-      if (contractIssues.length > 0) return fail(contractIssues);
+        const { lease_token: leaseToken, result } = parsed.data;
+        const now = new Date();
+        const issuedAt = now.toISOString();
 
-      const signedPending: PendingReceipt[] = [];
-      for (const item of pending) {
-        const signed = await signAirReceipt(item.receipt, signer, issuedAt);
-        const signedIssues = validationIssues(signed);
-        if (signedIssues.length > 0) return fail(signedIssues);
-        signedPending.push({ ...item, receipt: signed });
-      }
-
-      const summaries: UnitSubmitReceiptSummary[] = signedPending.map(({ receipt }) => ({
-        receipt_id: receipt.receipt_id,
-        claim_level: receipt.outcome.claim_level ?? null,
-        content_hash: receipt.integrity?.content_hash.value ?? '',
-      }));
-
-      store.db.exec('begin');
-      try {
-        const insertReceipt = store.db.prepare(
-          'insert into receipts (receipt_id, unit_id, parent_receipt_id, candidate_id, dedupe_key, project_id, claim_level, content_hash, receipt_json, created_at) values (?, ?, null, ?, ?, ?, ?, ?, ?, ?)',
-        );
-        for (const { receipt, draft, plan } of signedPending) {
-          insertReceipt.run(
-            receipt.receipt_id,
-            unit.id,
-            plan?.candidateId ?? null,
-            plan?.dedupeKey ?? null,
-            unit.project_id,
-            receipt.outcome.claim_level ?? null,
-            receipt.integrity?.content_hash.value ?? null,
-            JSON.stringify(receipt),
-            issuedAt,
-          );
-          if (plan && draft) {
-            if (plan.insertCandidate) {
-              insertCandidate(store, {
-                id: plan.candidateId,
-                projectId: unit.project_id,
-                dedupeKey: plan.dedupeKey,
-                receiptId: receipt.receipt_id,
-                statement: draft.statement,
-                claimClass: draft.className,
-                createdAt: issuedAt,
-              });
-            }
-            recordCandidateEvidence(store, plan.candidateId, plan.evidenceKeys, issuedAt);
-          }
-        }
-        const done = store.db
+        const unit = store.db
           .prepare(
-            "update units set status = 'done', lease_token = null, leased_by = null, lease_expires_at = null, updated_at = ? where id = ? and lease_token = ?",
+            "select id, project_id, lease_expires_at, updated_at from units where lease_token = ? and status = 'leased'",
           )
-          .run(issuedAt, unit.id, leaseToken);
-        if (Number(done.changes) !== 1) {
-          store.db.exec('rollback');
+          .get(leaseToken) as
+          | {
+              id: string;
+              project_id: string | null;
+              lease_expires_at: string | null;
+              updated_at: string;
+            }
+          | undefined;
+        if (!unit) {
           return fail({
             code: 'lease.invalid',
             message: 'lease token does not match a leased unit',
           });
         }
-        store.db.exec('commit');
-      } catch (error) {
-        store.db.exec('rollback');
-        throw error;
-      }
+        if (unit.lease_expires_at && unit.lease_expires_at <= issuedAt) {
+          return fail({
+            code: 'lease.expired',
+            message: 'the unit lease has expired; take the unit again',
+          });
+        }
 
-      logEvent('info', 'unit.submitted', {
-        unit_id: unit.id,
-        receipts: summaries.length,
-        actor: identity.id,
-      });
+        const unitRecords = loadUnitRecords(store, unit.id);
+        const recordsByUid = new Map(unitRecords.map((entry) => [entry.uid, entry]));
+        const startedAt = earlierIso(unit.updated_at, issuedAt);
+        const project = unit.project_id
+          ? (store.db
+              .prepare('select repo, branch from projects where id = ?')
+              .get(unit.project_id) as { repo: string; branch: string } | undefined)
+          : undefined;
 
-      return ok({ receipts: summaries });
-    });
+        const issues: Issue[] = [];
+        const drafts: ClaimDraft[] = [];
+
+        if ('claims' in result) {
+          (result.claims as ClaimInput[]).forEach((claim, claimIndex) => {
+            const citations: ClaimDraft['citations'] = [];
+            claim.evidence.forEach((evidence, evidenceIndex) => {
+              const path = `/result/claims/${claimIndex}/evidence/${evidenceIndex}`;
+              const entry = recordsByUid.get(evidence.record_uid);
+              if (!entry) {
+                issues.push({
+                  code: 'evidence.record_not_in_unit',
+                  message: `record ${evidence.record_uid} is not part of the unit`,
+                  path,
+                });
+                return;
+              }
+              if (!entry.record.text.includes(evidence.excerpt)) {
+                issues.push({
+                  code: 'evidence.excerpt_not_literal',
+                  message: 'excerpt must be a literal substring of the record text',
+                  path: `${path}/excerpt`,
+                });
+                return;
+              }
+              citations.push({ entry, excerpt: evidence.excerpt });
+            });
+            drafts.push({
+              statement: claim.statement,
+              className: claim.class as AgentIntakeClaimClass,
+              verdict: claim.verdict,
+              findings: (claim.findings ?? []).map((finding) => ({
+                ref: finding.ref,
+                note: finding.note,
+                ...(finding.symbol ? { symbol: finding.symbol } : {}),
+              })),
+              missing: claim.missing ?? [],
+              citations,
+            });
+          });
+        }
+
+        if (issues.length > 0) return fail(issues);
+
+        const actor = { type: identity.type, id: identity.id };
+        const params = {
+          actor,
+          unitId: unit.id,
+          unitRecords,
+          startedAt,
+          issuedAt,
+        };
+
+        interface PendingReceipt {
+          receipt: AgentIntakeReceipt;
+          draft: ClaimDraft | null;
+          plan: DedupePlan | null;
+        }
+
+        const pending: PendingReceipt[] = [];
+        if ('claims' in result) {
+          const plannedInSubmission = new Map<string, { candidateId: string; receiptId: string }>();
+          for (const draft of drafts) {
+            const sourceKeys = draft.citations.map((citation) =>
+              sourceKey(citation.entry.record.source),
+            );
+            let plan = resolveDedupe(store, unit.project_id, draft.statement, sourceKeys);
+            const earlier = plannedInSubmission.get(plan.dedupeKey);
+            if (earlier && (plan.mode === 'new' || plan.mode === 'reopen')) {
+              plan = {
+                ...plan,
+                mode: 'duplicate',
+                candidateId: earlier.candidateId,
+                referenceReceiptId: earlier.receiptId,
+                referenceContentHash: null,
+                insertCandidate: false,
+              };
+            }
+            const receiptId = `rcpt-${randomUUID()}`;
+            if (plan.mode === 'new' || plan.mode === 'reopen') {
+              plannedInSubmission.set(plan.dedupeKey, { candidateId: plan.candidateId, receiptId });
+            }
+            const refChecks = draft.findings.map((finding) =>
+              checkFindingRef(project?.repo ?? null, project?.branch ?? null, finding.ref),
+            );
+            const link = plan.referenceReceiptId
+              ? {
+                  receiptId: plan.referenceReceiptId,
+                  ...(plan.referenceContentHash ? { contentHash: plan.referenceContentHash } : {}),
+                }
+              : null;
+            const receipt = composeClaimReceipt({
+              ...params,
+              receiptId,
+              draft,
+              refChecks,
+              ...(plan.mode === 'duplicate' && link ? { duplicateOf: link } : {}),
+              ...(plan.mode === 'reopen' && link ? { resurfacedFrom: link } : {}),
+            });
+            pending.push({ receipt, draft, plan });
+          }
+        } else {
+          pending.push({
+            receipt: composeNoiseReceipt({
+              ...params,
+              draft: {
+                statement: result.statement,
+                className: result.class as AgentIntakeClaimClass,
+                summary: result.summary,
+              },
+            }),
+            draft: null,
+            plan: null,
+          });
+        }
+
+        const contractIssues = pending.flatMap((item) => validationIssues(item.receipt));
+        if (contractIssues.length > 0) return fail(contractIssues);
+
+        const signedPending: PendingReceipt[] = [];
+        for (const item of pending) {
+          const signed = await signAirReceipt(item.receipt, signer, issuedAt);
+          const signedIssues = validationIssues(signed);
+          if (signedIssues.length > 0) return fail(signedIssues);
+          signedPending.push({ ...item, receipt: signed });
+        }
+
+        const summaries: UnitSubmitReceiptSummary[] = signedPending.map(({ receipt }) => ({
+          receipt_id: receipt.receipt_id,
+          claim_level: receipt.outcome.claim_level ?? null,
+          content_hash: receipt.integrity?.content_hash.value ?? '',
+        }));
+
+        store.db.exec('begin');
+        try {
+          const insertReceipt = store.db.prepare(
+            'insert into receipts (receipt_id, unit_id, parent_receipt_id, candidate_id, dedupe_key, project_id, claim_level, content_hash, receipt_json, created_at) values (?, ?, null, ?, ?, ?, ?, ?, ?, ?)',
+          );
+          for (const { receipt, draft, plan } of signedPending) {
+            insertReceipt.run(
+              receipt.receipt_id,
+              unit.id,
+              plan?.candidateId ?? null,
+              plan?.dedupeKey ?? null,
+              unit.project_id,
+              receipt.outcome.claim_level ?? null,
+              receipt.integrity?.content_hash.value ?? null,
+              JSON.stringify(receipt),
+              issuedAt,
+            );
+            if (plan && draft) {
+              if (plan.insertCandidate) {
+                insertCandidate(store, {
+                  id: plan.candidateId,
+                  projectId: unit.project_id,
+                  dedupeKey: plan.dedupeKey,
+                  receiptId: receipt.receipt_id,
+                  statement: draft.statement,
+                  claimClass: draft.className,
+                  createdAt: issuedAt,
+                });
+              }
+              recordCandidateEvidence(store, plan.candidateId, plan.evidenceKeys, issuedAt);
+            }
+          }
+          const done = store.db
+            .prepare(
+              "update units set status = 'done', lease_token = null, leased_by = null, lease_expires_at = null, updated_at = ? where id = ? and lease_token = ?",
+            )
+            .run(issuedAt, unit.id, leaseToken);
+          if (Number(done.changes) !== 1) {
+            store.db.exec('rollback');
+            return fail({
+              code: 'lease.invalid',
+              message: 'lease token does not match a leased unit',
+            });
+          }
+          store.db.exec('commit');
+        } catch (error) {
+          store.db.exec('rollback');
+          throw error;
+        }
+
+        logEvent('info', 'unit.submitted', {
+          unit_id: unit.id,
+          receipts: summaries.length,
+          actor: identity.id,
+        });
+
+        return ok({ receipts: summaries });
+      }),
+    );
   };
 }

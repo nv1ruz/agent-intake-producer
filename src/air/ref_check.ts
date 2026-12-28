@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import type { AgentIntakeExternalReference } from '@nv1ruz/agent-intake-receipt';
 import type { FindingRefCheck } from './compose.js';
 
+const COMMIT_SHA = /^[0-9a-f]{7,64}$/i;
+
 function git(repo: string, args: string[]): { ok: boolean; stdout: string } {
   const result = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
   return { ok: result.status === 0, stdout: result.stdout ?? '' };
@@ -24,13 +26,19 @@ export function checkFindingRef(
   let version = ref.version;
   if (!version) {
     if (!branch) return null;
-    const head = git(repo, ['rev-parse', '--verify', `${branch}^{commit}`]);
+    const head = git(repo, ['rev-parse', '--verify', '--end-of-options', `${branch}^{commit}`]);
     if (!head.ok) return null;
     version = head.stdout.trim();
+  } else if (!COMMIT_SHA.test(version)) {
+    return {
+      passed: false,
+      version,
+      method: `version ${version} is not a commit sha`,
+    };
   }
 
   const objectSpec = `${version}:${ref.id}`;
-  const result = git(repo, ['cat-file', '-e', objectSpec]);
+  const result = git(repo, ['cat-file', '-e', '--', objectSpec]);
   return {
     passed: result.ok,
     version,
