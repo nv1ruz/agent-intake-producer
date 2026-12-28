@@ -4,6 +4,7 @@ import type {
   ICandidateEntity,
 } from '../../../domain/entities/index.js';
 import type {
+  ICandidateListFilter,
   ICandidateRepository,
   ICandidateWithContentHash,
 } from '../../../domain/repositories/index.js';
@@ -128,18 +129,14 @@ export class CandidateSqliteRepository implements ICandidateRepository {
     return row ? toCandidate(row) : null;
   }
 
-  public listOpen(project: string | null): ICandidateEntity[] {
-    const rows = project
-      ? (this.store.db
-          .prepare(
-            `select ${CANDIDATE_COLUMNS} from candidates c where c.status = 'open' and c.project_id = ? order by c.created_at, c.id`,
-          )
-          .all(project) as unknown as ICandidateRow[])
-      : (this.store.db
-          .prepare(
-            `select ${CANDIDATE_COLUMNS} from candidates c where c.status = 'open' order by c.created_at, c.id`,
-          )
-          .all() as unknown as ICandidateRow[]);
+  public listOpen(project: string | null, filter?: ICandidateListFilter): ICandidateEntity[] {
+    const limit = filter?.limit ?? -1;
+    const claimClass = filter?.claimClass ?? null;
+    const rows = this.store.db
+      .prepare(
+        `select ${CANDIDATE_COLUMNS} from candidates c where c.status = 'open' and (? is null or c.project_id = ?) and (? is null or c.claim_class = ?) order by c.created_at, c.id limit ?`,
+      )
+      .all(project, project, claimClass, claimClass, limit) as unknown as ICandidateRow[];
     return rows.map(toCandidate);
   }
 

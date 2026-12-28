@@ -1,4 +1,10 @@
-import type { CandidateStatus, ICandidateEntity } from '../entities/index.js';
+import type { CandidateStatus, ClaimClass, ICandidateEntity } from '../entities/index.js';
+
+/** Filtros de la vista de candidatos abiertos; se aplican en la consulta, no en memoria. */
+export interface ICandidateListFilter {
+  limit?: number;
+  claimClass?: ClaimClass;
+}
 
 /** Candidato con el hash del recibo que lo referencia. */
 export interface ICandidateWithContentHash {
@@ -23,6 +29,6 @@ export interface ICandidateRepository {
   recordEvidence(candidateId: string, keys: readonly string[], createdAt: string): void;
   setStatus(candidateId: string, status: CandidateStatus, updatedAt: string): void;
   findById(candidateId: string): ICandidateEntity | null;
-  listOpen(project: string | null): ICandidateEntity[];
+  listOpen(project: string | null, filter?: ICandidateListFilter): ICandidateEntity[];
   countOpen(): number;
 }

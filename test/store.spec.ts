@@ -2,7 +2,10 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openStore } from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
+import {
+  CandidateSqliteRepository,
+  openStore,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
 
 function tempStorePath(): string {
   return join(mkdtempSync(join(tmpdir(), 'producer-store-')), 'store.sqlite');
@@ -51,6 +54,29 @@ describe('store', () => {
       expect(row).toMatchObject({ repo: '/repos/nv1-ai', branch: 'main' });
     } finally {
       second.close();
+    }
+  });
+
+  it('applies limit and claim class filter inside the listOpen query', () => {
+    const store = openStore(tempStorePath());
+    try {
+      const repo = new CandidateSqliteRepository(store);
+      const base = {
+        projectId: 'p1',
+        status: 'open' as const,
+        statement: 's',
+        createdAt: '2026-03-09T00:00:00Z',
+        updatedAt: '2026-03-09T00:00:00Z',
+      };
+      repo.insert({ ...base, id: 'c1', receiptId: 'r1', claimClass: 'bug', dedupeKey: 'k1' });
+      repo.insert({ ...base, id: 'c2', receiptId: 'r2', claimClass: 'feature', dedupeKey: 'k2' });
+      repo.insert({ ...base, id: 'c3', receiptId: 'r3', claimClass: 'bug', dedupeKey: 'k3' });
+
+      expect(repo.listOpen(null, { claimClass: 'feature' }).map((c) => c.id)).toEqual(['c2']);
+      expect(repo.listOpen(null, { claimClass: 'bug', limit: 1 }).map((c) => c.id)).toEqual(['c1']);
+      expect(repo.listOpen('p1').map((c) => c.id)).toEqual(['c1', 'c2', 'c3']);
+    } finally {
+      store.close();
     }
   });
 

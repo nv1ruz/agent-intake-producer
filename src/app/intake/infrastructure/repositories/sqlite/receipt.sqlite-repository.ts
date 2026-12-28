@@ -1,6 +1,9 @@
 import type { AgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import type { IReceiptEntity } from '../../../domain/entities/index.js';
-import type { IReceiptRepository } from '../../../domain/repositories/index.js';
+import type {
+  ICandidateSupportingReceipt,
+  IReceiptRepository,
+} from '../../../domain/repositories/index.js';
 import type { Store } from './store.js';
 
 interface IReceiptRow {
@@ -74,13 +77,31 @@ export class ReceiptSqliteRepository implements IReceiptRepository {
     return row ? { receiptId: row.receipt_id } : null;
   }
 
-  public listSupportingByCandidateId(candidateId: string): AgentIntakeReceipt[] {
+  public findByIds(receiptIds: readonly string[]): IReceiptEntity[] {
+    if (receiptIds.length === 0) return [];
+    const placeholders = receiptIds.map(() => '?').join(', ');
     const rows = this.store.db
       .prepare(
-        'select receipt_json from receipts where candidate_id = ? and parent_receipt_id is null order by created_at, receipt_id',
+        `select receipt_id, unit_id, parent_receipt_id, candidate_id, dedupe_key, project_id, claim_level, content_hash, receipt_json, created_at from receipts where receipt_id in (${placeholders})`,
       )
-      .all(candidateId) as Array<{ receipt_json: string }>;
-    return rows.map((row) => JSON.parse(row.receipt_json) as AgentIntakeReceipt);
+      .all(...receiptIds) as unknown as IReceiptRow[];
+    return rows.map(toReceiptEntity);
+  }
+
+  public listSupportingByCandidateIds(
+    candidateIds: readonly string[],
+  ): ICandidateSupportingReceipt[] {
+    if (candidateIds.length === 0) return [];
+    const placeholders = candidateIds.map(() => '?').join(', ');
+    const rows = this.store.db
+      .prepare(
+        `select candidate_id, receipt_json from receipts where candidate_id in (${placeholders}) and parent_receipt_id is null order by created_at, receipt_id`,
+      )
+      .all(...candidateIds) as Array<{ candidate_id: string; receipt_json: string }>;
+    return rows.map((row) => ({
+      candidateId: row.candidate_id,
+      receipt: JSON.parse(row.receipt_json) as AgentIntakeReceipt,
+    }));
   }
 
   public count(): number {

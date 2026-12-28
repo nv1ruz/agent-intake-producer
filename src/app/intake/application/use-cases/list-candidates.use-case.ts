@@ -1,3 +1,4 @@
+import type { AgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { EProcessStatus, type IProcessResponse } from '../../../../common/interfaces/index.js';
 import type {
   ICandidateEvidenceDto,
@@ -68,16 +69,29 @@ export class ListCandidatesUseCase {
     try {
       const { project, limit = DEFAULT_LIMIT } = payload;
       const claimClass = payload.class;
-      const rows = this.candidateRepository.listOpen(project ?? null);
+      // Filtro y límite se resuelven en la consulta: la vista no recorre filas
+      // descartadas ni dispara una lectura de recibos por candidato.
+      const rows = this.candidateRepository.listOpen(project ?? null, { limit, claimClass });
+      const heads = new Map(
+        this.receiptRepository
+          .findByIds(rows.map((row) => row.receiptId))
+          .map((entity) => [entity.receiptId, entity.receipt]),
+      );
+      const mentionsByCandidate = new Map<string, AgentIntakeReceipt[]>();
+      for (const entry of this.receiptRepository.listSupportingByCandidateIds(
+        rows.map((row) => row.id),
+      )) {
+        const list = mentionsByCandidate.get(entry.candidateId) ?? [];
+        list.push(entry.receipt);
+        mentionsByCandidate.set(entry.candidateId, list);
+      }
 
       const candidates: ICandidateSummaryDto[] = [];
       for (const row of rows) {
-        if (claimClass && row.claimClass !== claimClass) continue;
-        const headEntity = this.receiptRepository.findById(row.receiptId);
-        if (!headEntity) continue;
-        const head = headEntity.receipt;
+        const head = heads.get(row.receiptId);
+        if (!head) continue;
 
-        const mentions = this.receiptRepository.listSupportingByCandidateId(row.id);
+        const mentions = mentionsByCandidate.get(row.id) ?? [];
         let mentionCount = 0;
         const seen = new Set<string>();
         const evidence: ICandidateEvidenceDto[] = [];
@@ -114,7 +128,6 @@ export class ListCandidatesUseCase {
           created_at: row.createdAt,
           evidence,
         });
-        if (candidates.length >= limit) break;
       }
 
       return {
