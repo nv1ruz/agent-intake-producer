@@ -256,6 +256,102 @@ export function composeClaimReceipt(
   return receipt;
 }
 
+function laterIso(a: string, b: string): string {
+  if (a >= b) return a;
+  return b;
+}
+
+export interface DecisionParams {
+  receiptId?: string;
+  actor: AgentIntakeActor;
+  original: AgentIntakeReceipt;
+  decision: 'accepted' | 'rejected';
+  decider: AgentIntakeActor;
+  occurredAt: string;
+  notes?: string;
+}
+
+/**
+ * Records a human decision on an existing candidate as a new receipt that
+ * supersedes the original. The producer is the actor; the human is the
+ * acceptance actor, so acceptance is never self-acceptance.
+ */
+export function composeDecisionReceipt(params: DecisionParams): AgentIntakeReceipt {
+  const { original, decision, decider, occurredAt } = params;
+  const receiptRef: AgentIntakeExternalReference = {
+    system: 'air',
+    type: 'agent-intake-receipt',
+    id: original.receipt_id,
+    ...(original.integrity?.content_hash?.value
+      ? { digest: { algorithm: 'sha-256', value: original.integrity.content_hash.value } }
+      : {}),
+  };
+  const candidate = original.outcome.candidate ?? {
+    title: original.claim.statement.slice(0, TITLE_MAX),
+    summary: original.claim.statement,
+  };
+  const startedAt = original.timestamps.started_at;
+  const issuedAt = laterIso(occurredAt, startedAt);
+  const evidenceIds = original.evidence.map((item) => item.id);
+
+  const receipt: AgentIntakeReceipt = {
+    schema_version: 'agent-intake-receipt/v1.0',
+    receipt_id: params.receiptId ?? `rcpt-${randomUUID()}`,
+    intent: {
+      summary: `Records the human ${decision} decision on candidate ${original.receipt_id}.`,
+      scope: original.intent.scope,
+    },
+    actor: params.actor,
+    authority: original.authority,
+    claim: original.claim,
+    evidence: original.evidence,
+    actions: [],
+    investigation: original.investigation,
+    outcome: {
+      disposition: 'candidate',
+      summary: `Human decision recorded: ${decision}.`,
+      candidate,
+      acceptance: {
+        status: decision,
+        actor: decider,
+        occurred_at: occurredAt,
+        ...(params.notes ? { notes: params.notes } : {}),
+        ...(evidenceIds.length > 0 ? { evidence_ids: evidenceIds } : {}),
+      },
+    },
+    verification: original.verification,
+    cost: { currency: 'USD', total: 0 },
+    lineage: {
+      parent_receipt_refs: [receiptRef],
+      references: [{ relationship: 'supersedes', ref: receiptRef }],
+      ...(original.lineage.feed_commitments
+        ? { feed_commitments: original.lineage.feed_commitments }
+        : {}),
+    },
+    human_interventions: [
+      {
+        id: 'hi-decision',
+        kind: decision === 'accepted' ? 'approval' : 'rejection',
+        actor: decider,
+        summary: decision === 'accepted' ? 'Accepted the candidate.' : 'Rejected the candidate.',
+        occurred_at: occurredAt,
+      },
+    ],
+    timestamps: {
+      started_at: startedAt,
+      completed_at: issuedAt,
+      issued_at: issuedAt,
+      duration_ms: Math.min(
+        MAX_SAFE_INTEGER,
+        Math.max(0, Math.round(Date.parse(issuedAt) - Date.parse(startedAt))),
+      ),
+    },
+  };
+
+  receipt.outcome.claim_level = highestSupportedAgentIntakeClaimLevel(receipt);
+  return receipt;
+}
+
 export function composeNoiseReceipt(
   params: ComposeParams & { draft: NoiseDraft },
 ): AgentIntakeReceipt {
