@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 import type { Identity } from '../auth.js';
 import type { Store } from '../store/db.js';
+import { type SegmentRecord, segmentRecords } from '../units/segment.js';
 import { type Envelope, fail, type Issue, ok, runTool } from './envelope.js';
 
 const RefSchema = z.looseObject({
@@ -183,9 +184,11 @@ export async function feedIngest(
       const insertRecord = store.db.prepare(
         'insert into records (uid, batch_id, record_id, source_system, source_type, source_id, container_system, container_type, container_id, occurred_at, text, record_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       );
+      const inserted: SegmentRecord[] = [];
       for (const record of fresh) {
+        const uid = randomUUID();
         insertRecord.run(
-          randomUUID(),
+          uid,
           batchId,
           record.id,
           record.source.system,
@@ -199,6 +202,20 @@ export async function feedIngest(
           JSON.stringify(record),
           now,
         );
+        inserted.push({ uid, record, projectId: input.scope?.project?.id ?? null });
+      }
+
+      const insertUnit = store.db.prepare(
+        'insert into units (id, project_id, container_key, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)',
+      );
+      const insertUnitRecord = store.db.prepare(
+        'insert into unit_records (unit_id, record_uid) values (?, ?)',
+      );
+      for (const unit of segmentRecords(inserted)) {
+        insertUnit.run(unit.id, unit.projectId, unit.containerKey, 'pending', now, now);
+        for (const entry of unit.records) {
+          insertUnitRecord.run(unit.id, entry.uid);
+        }
       }
       store.db.exec('commit');
     } catch (error) {
