@@ -35,8 +35,9 @@ infrastructure (MCP, CLI, repos, external services)  ──►  application (use
   `logUseCaseError`.
 - Shared helpers for role checks, invalid responses and AIR issue mapping live
   in `application/process-response.utility.ts`; do not copy them into a use case.
-- Use cases that read-modify-write run inside `withWriteLock` (sqlite has one
-  writer and handlers are async); the lock is module-level on purpose.
+- Use cases that read-modify-write run inside their injected `IWriteLock`
+  (sqlite has one writer and handlers are async); the composition root wires one
+  `SerialWriteLock` per process.
 
 ## Tool files
 
@@ -107,7 +108,7 @@ grep -rn "zod\|node:sqlite\|modelcontextprotocol\|node:http" \
 
 1. Add the payload/result DTOs in `domain/dtos`.
 2. Add or extend repository ports and their sqlite implementations.
-3. Write the use case (constructor DI, `IProcessResponse`, lock if it writes).
+3. Write the use case (constructor DI, `IProcessResponse`, injected `IWriteLock` if it writes).
 4. Wire it in `composition-root.ts`.
 5. Add the role entry in `application/tool-role-policy.ts`.
 6. Add `tools/{name}.tool.ts` with the complete zod schema and `.describe()`.
@@ -120,7 +121,7 @@ grep -rn "zod\|node:sqlite\|modelcontextprotocol\|node:http" \
 
 - [ ] `DESIGN.md` invariant still holds (or the change is an explicit decision).
 - [ ] No layer leak; zod only at driving edges (MCP schemas, config/CLI loaders).
-- [ ] Multi-write paths inside `withWriteLock` + `IUnitOfWork`.
+- [ ] Multi-write paths inside `IWriteLock` + `IUnitOfWork`.
 - [ ] Secrets never reach logs, responses or the store.
 - [ ] Tests updated or added; `docs/tools.schema.json` regenerated.
 - [ ] Docs updated: `REFERENCE.md` for surface changes, `VERIFICATION.md` for

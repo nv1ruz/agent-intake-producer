@@ -6,6 +6,7 @@ import {
   GetStatusUseCase,
   IngestFeedUseCase,
   ListCandidatesUseCase,
+  SerialWriteLock,
   SubmitUnitUseCase,
   TakeUnitUseCase,
 } from './application/index.js';
@@ -109,6 +110,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
   const dedupeCandidates = new DedupeCandidatesService(generateId);
   const refChecker = new GitRefChecker();
   const tokenManager = new TokenManagerService(tokenRepository);
+  const writeLock = new SerialWriteLock();
 
   const useCases: IIntakeUseCases = {
     ingestFeed: new IngestFeedUseCase(
@@ -117,8 +119,9 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       logger,
       generateId,
       unitOfWork,
+      writeLock,
     ),
-    takeUnit: new TakeUnitUseCase(unitRepository, projectRepository, logger, generateId),
+    takeUnit: new TakeUnitUseCase(unitRepository, projectRepository, logger, generateId, writeLock),
     submitUnit: new SubmitUnitUseCase(
       unitRepository,
       projectRepository,
@@ -132,6 +135,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       dedupeCandidates,
       generateId,
       unitOfWork,
+      writeLock,
     ),
     listCandidates: new ListCandidatesUseCase(candidateRepository, receiptRepository, logger),
     decideCandidate: new DecideCandidateUseCase(
@@ -141,6 +145,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       signer,
       logger,
       unitOfWork,
+      writeLock,
     ),
     getReceipt: new GetReceiptUseCase(receiptRepository, logger),
     getStatus: new GetStatusUseCase(

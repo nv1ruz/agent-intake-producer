@@ -5,6 +5,7 @@ import type {
 } from '../../domain/dtos/index.js';
 import type { ICandidateRepository, IReceiptRepository } from '../../domain/repositories/index.js';
 import type { IReceiptSigner, ReceiptComposerService } from '../../domain/services/index.js';
+import type { IWriteLock } from '../ports/index.js';
 import type { ILogger } from '../ports/logger.interface.js';
 import type { IUnitOfWork } from '../ports/unit-of-work.interface.js';
 import {
@@ -16,7 +17,6 @@ import {
   receiptValidationIssues,
 } from '../process-response.utility.js';
 import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
-import { withWriteLock } from '../write-lock.js';
 
 const TOOL_NAME: ToolName = 'candidate_decide';
 /**
@@ -29,6 +29,7 @@ const TOOL_NAME: ToolName = 'candidate_decide';
  * candidato ya soportaba `grounded`.
  */
 export class DecideCandidateUseCase {
+  private readonly writeLock: IWriteLock;
   private readonly receiptRepository: IReceiptRepository;
   private readonly candidateRepository: ICandidateRepository;
   private readonly receiptComposer: ReceiptComposerService;
@@ -43,6 +44,7 @@ export class DecideCandidateUseCase {
     signer: IReceiptSigner,
     logger: ILogger,
     unitOfWork: IUnitOfWork,
+    writeLock: IWriteLock,
   ) {
     this.receiptRepository = receiptRepository;
     this.candidateRepository = candidateRepository;
@@ -50,6 +52,7 @@ export class DecideCandidateUseCase {
     this.signer = signer;
     this.logger = logger;
     this.unitOfWork = unitOfWork;
+    this.writeLock = writeLock;
   }
 
   public async execute(
@@ -69,7 +72,7 @@ export class DecideCandidateUseCase {
     }
 
     try {
-      return await withWriteLock(async () => {
+      return await this.writeLock.run(async () => {
         const receiptId = payload.receipt_id;
         const decision = payload.decision;
         const notes = payload.notes;

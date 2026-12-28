@@ -25,6 +25,7 @@ import type {
   ReceiptComposerService,
 } from '../../domain/services/index.js';
 import { sourceKeyOf } from '../../domain/services/index.js';
+import type { IWriteLock } from '../ports/index.js';
 import type { ILogger } from '../ports/logger.interface.js';
 import type { IUnitOfWork } from '../ports/unit-of-work.interface.js';
 import {
@@ -35,7 +36,6 @@ import {
   receiptValidationIssues,
 } from '../process-response.utility.js';
 import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
-import { withWriteLock } from '../write-lock.js';
 
 const TOOL_NAME: ToolName = 'unit_submit';
 // El lease se pierde cuando `completeUnit` no afecta filas: se usa una excepción
@@ -64,6 +64,7 @@ function earlierIso(a: string, b: string): string {
  * reintenta con el mismo lease hasta el TTL.
  */
 export class SubmitUnitUseCase {
+  private readonly writeLock: IWriteLock;
   private readonly unitRepository: IUnitRepository;
   private readonly projectRepository: IProjectRepository;
   private readonly receiptRepository: IReceiptRepository;
@@ -90,6 +91,7 @@ export class SubmitUnitUseCase {
     dedupeCandidates: DedupeCandidatesService,
     generateId: () => string,
     unitOfWork: IUnitOfWork,
+    writeLock: IWriteLock,
   ) {
     this.unitRepository = unitRepository;
     this.projectRepository = projectRepository;
@@ -103,6 +105,7 @@ export class SubmitUnitUseCase {
     this.dedupeCandidates = dedupeCandidates;
     this.generateId = generateId;
     this.unitOfWork = unitOfWork;
+    this.writeLock = writeLock;
   }
 
   public async execute(
@@ -116,7 +119,7 @@ export class SubmitUnitUseCase {
     if (forbidden) return forbidden;
 
     try {
-      return await withWriteLock(async () => {
+      return await this.writeLock.run(async () => {
         const leaseToken = payload.lease_token;
         const result = payload.result;
         const now = new Date();

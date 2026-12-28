@@ -22,6 +22,7 @@ import type {
 } from '../../domain/entities/index.js';
 import type { IFeedRepository } from '../../domain/repositories/index.js';
 import { type SegmentRecordsService, sourceKeyOf } from '../../domain/services/index.js';
+import type { IWriteLock } from '../ports/index.js';
 import type { ILogger } from '../ports/logger.interface.js';
 import type { IUnitOfWork } from '../ports/unit-of-work.interface.js';
 import {
@@ -32,7 +33,6 @@ import {
   logUseCaseError,
 } from '../process-response.utility.js';
 import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
-import { withWriteLock } from '../write-lock.js';
 
 const TOOL_NAME: ToolName = 'feed_ingest';
 /**
@@ -45,6 +45,7 @@ const TOOL_NAME: ToolName = 'feed_ingest';
  * duplicados no puede intercalarse con otra ingesta.
  */
 export class IngestFeedUseCase {
+  private readonly writeLock: IWriteLock;
   private readonly feedRepository: IFeedRepository;
   private readonly segmentRecords: SegmentRecordsService;
   private readonly logger: ILogger;
@@ -57,12 +58,14 @@ export class IngestFeedUseCase {
     logger: ILogger,
     generateId: () => string,
     unitOfWork: IUnitOfWork,
+    writeLock: IWriteLock,
   ) {
     this.feedRepository = feedRepository;
     this.segmentRecords = segmentRecords;
     this.logger = logger;
     this.generateId = generateId;
     this.unitOfWork = unitOfWork;
+    this.writeLock = writeLock;
   }
 
   public async execute(
@@ -76,7 +79,7 @@ export class IngestFeedUseCase {
     if (forbidden) return forbidden;
 
     try {
-      return await withWriteLock(async () => {
+      return await this.writeLock.run(async () => {
         const issues: IProcessIssue[] = [];
         const validRecords: AirFeedRecord[] = [];
         payload.records.forEach((record, index) => {
