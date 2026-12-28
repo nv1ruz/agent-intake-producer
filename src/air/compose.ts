@@ -5,10 +5,20 @@ import {
   type AgentIntakeEvidence,
   type AgentIntakeExternalReference,
   type AgentIntakeFeedCommitment,
+  type AgentIntakeFinding,
   type AgentIntakeReceipt,
+  type AgentIntakeVerificationCheck,
   type AirFeedRecord,
   highestSupportedAgentIntakeClaimLevel,
 } from '@nv1ruz/agent-intake-receipt';
+
+export const REF_CHECKER_ACTOR: AgentIntakeActor = { type: 'service', id: 'service:ref-checker' };
+
+export interface FindingRefCheck {
+  passed: boolean;
+  version: string;
+  method: string;
+}
 
 export interface UnitRecordEntry {
   uid: string;
@@ -150,12 +160,57 @@ function baseReceipt(params: ComposeParams) {
 }
 
 export function composeClaimReceipt(
-  params: ComposeParams & { draft: ClaimDraft },
+  params: ComposeParams & { draft: ClaimDraft; refChecks?: Array<FindingRefCheck | null> },
 ): AgentIntakeReceipt {
   const { draft } = params;
-  const evidence = citedEvidence(draft.citations);
-  const evidenceIds = evidence.map((item) => item.id);
+  const evidence: AgentIntakeEvidence[] = [...citedEvidence(draft.citations)];
   const citedRecords = draft.citations.map((citation) => citation.entry);
+
+  const findings: AgentIntakeFinding[] = [];
+  const checks: AgentIntakeVerificationCheck[] = [];
+  draft.findings.forEach((finding, index) => {
+    const refCheck = params.refChecks?.[index] ?? null;
+    let evidenceId: string | undefined;
+    if (refCheck?.passed) {
+      evidenceId = `ev-ref-${index + 1}`;
+      evidence.push({
+        id: evidenceId,
+        kind: 'code_reference',
+        origin: 'system_of_record',
+        summary: `Referenced ${finding.ref.type} ${finding.ref.id} exists at ${refCheck.version}.`,
+        ref: { ...finding.ref, version: refCheck.version },
+        observed_at: params.issuedAt,
+      });
+    }
+    findings.push({
+      ref: finding.ref,
+      note: finding.note,
+      ...(finding.symbol ? { symbol: finding.symbol } : {}),
+      ...(evidenceId ? { evidence_ids: [evidenceId] } : {}),
+    });
+    if (refCheck) {
+      checks.push({
+        id: `chk-ref-${index + 1}`,
+        name: 'finding_ref_exists',
+        status: refCheck.passed ? 'passed' : 'failed',
+        method: refCheck.method,
+        evidence_ids: evidenceId ? [evidenceId] : [],
+        verifier: { actor: REF_CHECKER_ACTOR, evidence_source: 'system_of_record' },
+      });
+    }
+  });
+
+  const evidenceIds = evidence.map((item) => item.id);
+  const passedChecks = checks.filter((check) => check.status === 'passed').length;
+  const failedChecks = checks.filter((check) => check.status === 'failed').length;
+  const verificationStatus =
+    checks.length === 0
+      ? 'unverified'
+      : failedChecks === 0
+        ? 'passed'
+        : passedChecks > 0
+          ? 'partial'
+          : 'failed';
 
   const receipt: AgentIntakeReceipt = {
     ...baseReceipt(params),
@@ -167,11 +222,7 @@ export function composeClaimReceipt(
     evidence,
     investigation: {
       verdict: draft.verdict,
-      findings: draft.findings.map((finding) => ({
-        ref: finding.ref,
-        note: finding.note,
-        ...(finding.symbol ? { symbol: finding.symbol } : {}),
-      })),
+      findings,
       related: [],
     },
     outcome: {
@@ -185,11 +236,14 @@ export function composeClaimReceipt(
       ...(draft.missing.length > 0 ? { missing: draft.missing } : {}),
     },
     verification: {
-      status: 'unverified',
+      status: verificationStatus,
       method:
-        'Evidence is cited verbatim from the committed feed batch; no independent check has been recorded.',
-      checks: [],
+        checks.length === 0
+          ? 'Evidence is cited verbatim from the committed feed batch; no independent check has been recorded.'
+          : 'Referenced git paths were checked against the cited commits by the ref checker service.',
+      checks,
       evidence_ids: evidenceIds,
+      ...(checks.length > 0 ? { verified_at: params.issuedAt } : {}),
     },
     lineage: {
       parent_receipt_refs: [],

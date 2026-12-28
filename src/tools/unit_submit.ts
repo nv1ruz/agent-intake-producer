@@ -12,6 +12,7 @@ import {
   composeNoiseReceipt,
   type UnitRecordEntry,
 } from '../air/compose.js';
+import { checkFindingRef } from '../air/ref_check.js';
 import { signAirReceipt } from '../air/sign.js';
 import type { ReceiptSigner } from '../air/signer.js';
 import type { Identity } from '../auth.js';
@@ -148,10 +149,15 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
 
       const unit = store.db
         .prepare(
-          "select id, lease_expires_at, updated_at from units where lease_token = ? and status = 'leased'",
+          "select id, project_id, lease_expires_at, updated_at from units where lease_token = ? and status = 'leased'",
         )
         .get(leaseToken) as
-        | { id: string; lease_expires_at: string | null; updated_at: string }
+        | {
+            id: string;
+            project_id: string | null;
+            lease_expires_at: string | null;
+            updated_at: string;
+          }
         | undefined;
       if (!unit) {
         return fail({
@@ -169,6 +175,11 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
       const unitRecords = loadUnitRecords(store, unit.id);
       const recordsByUid = new Map(unitRecords.map((entry) => [entry.uid, entry]));
       const startedAt = earlierIso(unit.updated_at, issuedAt);
+      const project = unit.project_id
+        ? (store.db
+            .prepare('select repo, branch from projects where id = ?')
+            .get(unit.project_id) as { repo: string; branch: string } | undefined)
+        : undefined;
 
       const issues: Issue[] = [];
       const drafts: ClaimDraft[] = [];
@@ -226,7 +237,10 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
       const composed: AgentIntakeReceipt[] = [];
       if ('claims' in result) {
         for (const draft of drafts) {
-          composed.push(composeClaimReceipt({ ...params, draft }));
+          const refChecks = draft.findings.map((finding) =>
+            checkFindingRef(project?.repo ?? null, project?.branch ?? null, finding.ref),
+          );
+          composed.push(composeClaimReceipt({ ...params, draft, refChecks }));
         }
       } else {
         composed.push(
