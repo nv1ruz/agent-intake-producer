@@ -54,6 +54,26 @@ function earlierIso(a: string, b: string): string {
 }
 
 /**
+ * Colaboradores del submit: objeto con nombre por cantidad (13), no una lista
+ * posicional; el orden de los parámetros dejó de ser parte del contrato.
+ */
+export interface ISubmitUnitDeps {
+  unitRepository: IUnitRepository;
+  projectRepository: IProjectRepository;
+  receiptRepository: IReceiptRepository;
+  candidateRepository: ICandidateRepository;
+  receiptComposer: ReceiptComposerService;
+  refChecker: IRefChecker;
+  signer: IReceiptSigner;
+  logger: ILogger;
+  normalizeStatement: NormalizeStatementService;
+  dedupeCandidates: DedupeCandidatesService;
+  generateId: () => string;
+  unitOfWork: IUnitOfWork;
+  writeLock: IWriteLock;
+}
+
+/**
  * Procesa la propuesta de un agente sobre una unidad en lease.
  *
  * El agente manda contenido (claims o noise), no el recibo: el actor, el
@@ -78,34 +98,20 @@ export class SubmitUnitUseCase {
   private readonly generateId: () => string;
   private readonly unitOfWork: IUnitOfWork;
 
-  constructor(
-    unitRepository: IUnitRepository,
-    projectRepository: IProjectRepository,
-    receiptRepository: IReceiptRepository,
-    candidateRepository: ICandidateRepository,
-    receiptComposer: ReceiptComposerService,
-    refChecker: IRefChecker,
-    signer: IReceiptSigner,
-    logger: ILogger,
-    normalizeStatement: NormalizeStatementService,
-    dedupeCandidates: DedupeCandidatesService,
-    generateId: () => string,
-    unitOfWork: IUnitOfWork,
-    writeLock: IWriteLock,
-  ) {
-    this.unitRepository = unitRepository;
-    this.projectRepository = projectRepository;
-    this.receiptRepository = receiptRepository;
-    this.candidateRepository = candidateRepository;
-    this.receiptComposer = receiptComposer;
-    this.refChecker = refChecker;
-    this.signer = signer;
-    this.logger = logger;
-    this.normalizeStatement = normalizeStatement;
-    this.dedupeCandidates = dedupeCandidates;
-    this.generateId = generateId;
-    this.unitOfWork = unitOfWork;
-    this.writeLock = writeLock;
+  constructor(dependencies: ISubmitUnitDeps) {
+    this.unitRepository = dependencies.unitRepository;
+    this.projectRepository = dependencies.projectRepository;
+    this.receiptRepository = dependencies.receiptRepository;
+    this.candidateRepository = dependencies.candidateRepository;
+    this.receiptComposer = dependencies.receiptComposer;
+    this.refChecker = dependencies.refChecker;
+    this.signer = dependencies.signer;
+    this.logger = dependencies.logger;
+    this.normalizeStatement = dependencies.normalizeStatement;
+    this.dedupeCandidates = dependencies.dedupeCandidates;
+    this.generateId = dependencies.generateId;
+    this.unitOfWork = dependencies.unitOfWork;
+    this.writeLock = dependencies.writeLock;
   }
 
   public async execute(

@@ -122,7 +122,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       writeLock,
     ),
     takeUnit: new TakeUnitUseCase(unitRepository, projectRepository, logger, generateId, writeLock),
-    submitUnit: new SubmitUnitUseCase(
+    submitUnit: new SubmitUnitUseCase({
       unitRepository,
       projectRepository,
       receiptRepository,
@@ -136,7 +136,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       generateId,
       unitOfWork,
       writeLock,
-    ),
+    }),
     listCandidates: new ListCandidatesUseCase(candidateRepository, receiptRepository, logger),
     decideCandidate: new DecideCandidateUseCase(
       receiptRepository,
