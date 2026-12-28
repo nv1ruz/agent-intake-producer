@@ -16,6 +16,13 @@ import { checkFindingRef } from '../air/ref_check.js';
 import { signAirReceipt } from '../air/sign.js';
 import type { ReceiptSigner } from '../air/signer.js';
 import type { Identity } from '../auth.js';
+import {
+  type DedupePlan,
+  insertCandidate,
+  recordCandidateEvidence,
+  resolveDedupe,
+  sourceKey,
+} from '../candidates/state.js';
 import type { Store } from '../store/db.js';
 import { type Envelope, fail, type Issue, ok, runTool } from './envelope.js';
 
@@ -234,17 +241,40 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
         issuedAt,
       };
 
-      const composed: AgentIntakeReceipt[] = [];
+      interface PendingReceipt {
+        receipt: AgentIntakeReceipt;
+        draft: ClaimDraft | null;
+        plan: DedupePlan | null;
+      }
+
+      const pending: PendingReceipt[] = [];
       if ('claims' in result) {
         for (const draft of drafts) {
+          const sourceKeys = draft.citations.map((citation) =>
+            sourceKey(citation.entry.record.source),
+          );
+          const plan = resolveDedupe(store, unit.project_id, draft.statement, sourceKeys);
           const refChecks = draft.findings.map((finding) =>
             checkFindingRef(project?.repo ?? null, project?.branch ?? null, finding.ref),
           );
-          composed.push(composeClaimReceipt({ ...params, draft, refChecks }));
+          const link = plan.referenceReceiptId
+            ? {
+                receiptId: plan.referenceReceiptId,
+                ...(plan.referenceContentHash ? { contentHash: plan.referenceContentHash } : {}),
+              }
+            : null;
+          const receipt = composeClaimReceipt({
+            ...params,
+            draft,
+            refChecks,
+            ...(plan.mode === 'duplicate' && link ? { duplicateOf: link } : {}),
+            ...(plan.mode === 'reopen' && link ? { resurfacedFrom: link } : {}),
+          });
+          pending.push({ receipt, draft, plan });
         }
       } else {
-        composed.push(
-          composeNoiseReceipt({
+        pending.push({
+          receipt: composeNoiseReceipt({
             ...params,
             draft: {
               statement: result.statement,
@@ -252,21 +282,23 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
               summary: result.summary,
             },
           }),
-        );
+          draft: null,
+          plan: null,
+        });
       }
 
-      const contractIssues = composed.flatMap((receipt) => validationIssues(receipt));
+      const contractIssues = pending.flatMap((item) => validationIssues(item.receipt));
       if (contractIssues.length > 0) return fail(contractIssues);
 
-      const signedReceipts: AgentIntakeReceipt[] = [];
-      for (const receipt of composed) {
-        const signed = await signAirReceipt(receipt, signer, issuedAt);
+      const signedPending: PendingReceipt[] = [];
+      for (const item of pending) {
+        const signed = await signAirReceipt(item.receipt, signer, issuedAt);
         const signedIssues = validationIssues(signed);
         if (signedIssues.length > 0) return fail(signedIssues);
-        signedReceipts.push(signed);
+        signedPending.push({ ...item, receipt: signed });
       }
 
-      const summaries: UnitSubmitReceiptSummary[] = signedReceipts.map((receipt) => ({
+      const summaries: UnitSubmitReceiptSummary[] = signedPending.map(({ receipt }) => ({
         receipt_id: receipt.receipt_id,
         claim_level: receipt.outcome.claim_level ?? null,
         content_hash: receipt.integrity?.content_hash.value ?? '',
@@ -275,17 +307,34 @@ export function createUnitSubmit(store: Store, signer: ReceiptSigner) {
       store.db.exec('begin');
       try {
         const insertReceipt = store.db.prepare(
-          'insert into receipts (receipt_id, unit_id, claim_level, content_hash, receipt_json, created_at) values (?, ?, ?, ?, ?, ?)',
+          'insert into receipts (receipt_id, unit_id, parent_receipt_id, candidate_id, dedupe_key, project_id, claim_level, content_hash, receipt_json, created_at) values (?, ?, null, ?, ?, ?, ?, ?, ?, ?)',
         );
-        for (const receipt of signedReceipts) {
+        for (const { receipt, draft, plan } of signedPending) {
           insertReceipt.run(
             receipt.receipt_id,
             unit.id,
+            plan?.candidateId ?? null,
+            plan?.dedupeKey ?? null,
+            unit.project_id,
             receipt.outcome.claim_level ?? null,
             receipt.integrity?.content_hash.value ?? null,
             JSON.stringify(receipt),
             issuedAt,
           );
+          if (plan && draft) {
+            if (plan.insertCandidate) {
+              insertCandidate(store, {
+                id: plan.candidateId,
+                projectId: unit.project_id,
+                dedupeKey: plan.dedupeKey,
+                receiptId: receipt.receipt_id,
+                statement: draft.statement,
+                claimClass: draft.className,
+                createdAt: issuedAt,
+              });
+            }
+            recordCandidateEvidence(store, plan.candidateId, plan.evidenceKeys, issuedAt);
+          }
         }
         const done = store.db
           .prepare(

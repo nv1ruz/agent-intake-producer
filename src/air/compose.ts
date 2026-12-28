@@ -6,7 +6,9 @@ import {
   type AgentIntakeExternalReference,
   type AgentIntakeFeedCommitment,
   type AgentIntakeFinding,
+  type AgentIntakeOutcome,
   type AgentIntakeReceipt,
+  type AgentIntakeRelatedItem,
   type AgentIntakeVerificationCheck,
   type AirFeedRecord,
   highestSupportedAgentIntakeClaimLevel,
@@ -159,8 +161,28 @@ function baseReceipt(params: ComposeParams) {
   };
 }
 
+export interface ReceiptLink {
+  receiptId: string;
+  contentHash?: string;
+  note?: string;
+}
+
+function receiptRef(link: ReceiptLink): AgentIntakeExternalReference {
+  return {
+    system: 'air',
+    type: 'agent-intake-receipt',
+    id: link.receiptId,
+    ...(link.contentHash ? { digest: { algorithm: 'sha-256', value: link.contentHash } } : {}),
+  };
+}
+
 export function composeClaimReceipt(
-  params: ComposeParams & { draft: ClaimDraft; refChecks?: Array<FindingRefCheck | null> },
+  params: ComposeParams & {
+    draft: ClaimDraft;
+    refChecks?: Array<FindingRefCheck | null>;
+    duplicateOf?: ReceiptLink;
+    resurfacedFrom?: ReceiptLink;
+  },
 ): AgentIntakeReceipt {
   const { draft } = params;
   const evidence: AgentIntakeEvidence[] = [...citedEvidence(draft.citations)];
@@ -212,6 +234,40 @@ export function composeClaimReceipt(
           ? 'partial'
           : 'failed';
 
+  const related: AgentIntakeRelatedItem[] = params.duplicateOf
+    ? [
+        {
+          ref: receiptRef(params.duplicateOf),
+          relationship: 'duplicate_of',
+          note: params.duplicateOf.note ?? 'Mention of an existing candidate.',
+        },
+      ]
+    : [];
+  const lineageReferences = params.resurfacedFrom
+    ? [
+        {
+          ref: receiptRef(params.resurfacedFrom),
+          relationship: 'resurfaced',
+        },
+      ]
+    : [];
+
+  const outcome: AgentIntakeOutcome = params.duplicateOf
+    ? {
+        disposition: 'duplicate',
+        summary: `Duplicate mention of candidate ${params.duplicateOf.receiptId}.`,
+      }
+    : {
+        disposition: 'candidate',
+        summary: `Candidate proposed by intake from unit ${params.unitId}.`,
+        candidate: {
+          title: draft.statement.slice(0, TITLE_MAX),
+          summary: draft.statement,
+          ...(draft.missing.length > 0 ? { missing: draft.missing } : {}),
+        },
+        ...(draft.missing.length > 0 ? { missing: draft.missing } : {}),
+      };
+
   const receipt: AgentIntakeReceipt = {
     ...baseReceipt(params),
     claim: {
@@ -223,18 +279,9 @@ export function composeClaimReceipt(
     investigation: {
       verdict: draft.verdict,
       findings,
-      related: [],
+      related,
     },
-    outcome: {
-      disposition: 'candidate',
-      summary: `Candidate proposed by intake from unit ${params.unitId}.`,
-      candidate: {
-        title: draft.statement.slice(0, TITLE_MAX),
-        summary: draft.statement,
-        ...(draft.missing.length > 0 ? { missing: draft.missing } : {}),
-      },
-      ...(draft.missing.length > 0 ? { missing: draft.missing } : {}),
-    },
+    outcome,
     verification: {
       status: verificationStatus,
       method:
@@ -247,11 +294,15 @@ export function composeClaimReceipt(
     },
     lineage: {
       parent_receipt_refs: [],
-      references: [],
+      references: lineageReferences,
       feed_commitments: distinctCommitments(citedRecords),
     },
   };
 
+  if (params.duplicateOf) {
+    delete receipt.outcome.claim_level;
+    return receipt;
+  }
   receipt.outcome.claim_level = highestSupportedAgentIntakeClaimLevel(receipt);
   return receipt;
 }

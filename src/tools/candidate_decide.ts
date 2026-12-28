@@ -4,6 +4,7 @@ import { composeDecisionReceipt } from '../air/compose.js';
 import { signAirReceipt } from '../air/sign.js';
 import type { ReceiptSigner } from '../air/signer.js';
 import type { Identity } from '../auth.js';
+import { setCandidateStatus } from '../candidates/state.js';
 import type { Store } from '../store/db.js';
 import { type Envelope, fail, ok, runTool } from './envelope.js';
 
@@ -56,8 +57,18 @@ export async function candidateDecide(
     const { receipt_id: receiptId, decision, notes } = parsed.data;
 
     const row = store.db
-      .prepare('select unit_id, receipt_json from receipts where receipt_id = ?')
-      .get(receiptId) as { unit_id: string | null; receipt_json: string } | undefined;
+      .prepare(
+        'select unit_id, candidate_id, dedupe_key, project_id, receipt_json from receipts where receipt_id = ?',
+      )
+      .get(receiptId) as
+      | {
+          unit_id: string | null;
+          candidate_id: string | null;
+          dedupe_key: string | null;
+          project_id: string | null;
+          receipt_json: string;
+        }
+      | undefined;
     if (!row) {
       return fail({ code: 'candidate.not_found', message: `receipt ${receiptId} was not found` });
     }
@@ -95,19 +106,37 @@ export async function candidateDecide(
     const signedIssues = validationIssues(signed);
     if (signedIssues.length > 0) return fail(signedIssues);
 
-    store.db
-      .prepare(
-        'insert into receipts (receipt_id, unit_id, parent_receipt_id, claim_level, content_hash, receipt_json, created_at) values (?, ?, ?, ?, ?, ?, ?)',
-      )
-      .run(
-        signed.receipt_id,
-        row.unit_id,
-        receiptId,
-        signed.outcome.claim_level ?? null,
-        signed.integrity?.content_hash.value ?? null,
-        JSON.stringify(signed),
-        occurredAt,
-      );
+    store.db.exec('begin');
+    try {
+      store.db
+        .prepare(
+          'insert into receipts (receipt_id, unit_id, parent_receipt_id, candidate_id, dedupe_key, project_id, claim_level, content_hash, receipt_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          signed.receipt_id,
+          row.unit_id,
+          receiptId,
+          row.candidate_id,
+          row.dedupe_key,
+          row.project_id,
+          signed.outcome.claim_level ?? null,
+          signed.integrity?.content_hash.value ?? null,
+          JSON.stringify(signed),
+          occurredAt,
+        );
+      if (row.candidate_id) {
+        setCandidateStatus(
+          store,
+          row.candidate_id,
+          decision === 'accepted' ? 'accepted' : 'dismissed',
+          occurredAt,
+        );
+      }
+      store.db.exec('commit');
+    } catch (error) {
+      store.db.exec('rollback');
+      throw error;
+    }
 
     return ok({ receipt: signed });
   });
