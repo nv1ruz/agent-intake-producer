@@ -125,6 +125,8 @@ sequenceDiagram
 
 ## Data
 
+Relational model (columns, PK, FKs, indexes, CHECKs, triggers): [database-schema.dbml](database-schema.dbml) — generated from `store.ts` with `npm run docs:dbml`.
+
 | What                                                        | Where                                     | Format                                                                                                                                                 | Who writes                                               |
 | ----------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
 | Feed batches (`air-feed/v1` document, feed id, Merkle root) | sqlite table `batches`                    | JSON document + scalar columns                                                                                                                         | `FeedSqliteRepository.saveBatch` via `IngestFeedUseCase` |

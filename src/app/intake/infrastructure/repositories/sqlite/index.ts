@@ -1,4 +1,5 @@
 export * from './candidate.sqlite-repository.js';
+export * from './database-dbml.js';
 export * from './feed.sqlite-repository.js';
 export * from './project.sqlite-repository.js';
 export * from './receipt.sqlite-repository.js';

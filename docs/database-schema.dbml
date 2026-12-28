@@ -1,0 +1,144 @@
+// Generado desde src/app/intake/infrastructure/repositories/sqlite/store.ts (SCHEMA).
+// No editar a mano: corré `npm run docs:dbml`.
+
+Table projects {
+  id text [pk]
+  repo text [not null]
+  branch text [not null]
+  created_at text [not null]
+}
+
+Table tokens {
+  token_hash text [pk]
+  identity_id text [not null]
+  identity_type text [not null]
+  role text [not null]
+  label text
+  created_at text [not null]
+  revoked_at text
+
+  Note: '''
+    CHECK: identity_type IN ('agent', 'human', 'service'); role IN ('ingest', 'worker', 'human', 'reader')
+  '''
+}
+
+Table batches {
+  id text [pk]
+  feed_id text [not null]
+  source_json text [not null]
+  scope_json text [not null]
+  window_json text
+  record_count integer [not null]
+  root text [not null]
+  document_json text [not null]
+  created_at text [not null]
+
+  indexes {
+    (feed_id) [unique]
+  }
+}
+
+Table records {
+  uid text [pk]
+  batch_id text [not null]
+  record_id text [not null]
+  source_system text [not null]
+  source_type text [not null]
+  source_id text [not null]
+  container_system text
+  container_type text
+  container_id text
+  occurred_at text [not null]
+  text text [not null]
+  record_json text [not null]
+  created_at text [not null]
+
+  indexes {
+    (source_system, source_type, source_id) [unique]
+  }
+}
+
+Table units {
+  id text [pk]
+  project_id text
+  container_key text
+  status text [not null, default: 'pending']
+  lease_token text
+  leased_by text
+  lease_expires_at text
+  created_at text [not null]
+  updated_at text [not null]
+
+  Note: '''
+    CHECK: status IN ('pending', 'leased', 'done')
+  '''
+}
+
+Table unit_records {
+  unit_id text [not null]
+  record_uid text [not null]
+
+  indexes {
+    (unit_id, record_uid) [pk]
+  }
+}
+
+Table receipts {
+  receipt_id text [pk]
+  unit_id text
+  parent_receipt_id text
+  candidate_id text
+  dedupe_key text
+  project_id text
+  claim_level text
+  content_hash text
+  receipt_json text [not null]
+  created_at text [not null]
+
+  indexes {
+    (candidate_id) [name: 'receipts_candidate_idx']
+    (parent_receipt_id) [name: 'receipts_parent_idx']
+  }
+
+  Note: '''
+    Índice parcial: CREATE UNIQUE INDEX receipts_one_decision_uq ON receipts(parent_receipt_id) WHERE parent_receipt_id IS NOT NULL
+    Triggers: receipts_no_delete, receipts_no_update
+  '''
+}
+
+Table candidates {
+  id text [pk]
+  project_id text
+  dedupe_key text [not null]
+  status text [not null]
+  receipt_id text [not null]
+  statement text [not null]
+  claim_class text [not null]
+  created_at text [not null]
+  updated_at text [not null]
+
+  indexes {
+    (dedupe_key, project_id, status) [name: 'candidates_key_idx']
+  }
+
+  Note: '''
+    Índice parcial: CREATE UNIQUE INDEX candidates_one_open_uq ON candidates(dedupe_key, coalesce(project_id, '')) WHERE status = 'open'
+    CHECK: status IN ('open', 'dismissed', 'accepted')
+  '''
+}
+
+Table candidate_evidence {
+  candidate_id text [not null]
+  source_key text [not null]
+  created_at text [not null]
+
+  indexes {
+    (candidate_id, source_key) [pk]
+  }
+}
+
+Ref: records.batch_id > batches.id
+Ref: unit_records.record_uid > records.uid
+Ref: unit_records.unit_id > units.id
+Ref: receipts.unit_id > units.id
+Ref: candidate_evidence.candidate_id > candidates.id

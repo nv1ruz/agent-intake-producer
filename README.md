@@ -35,17 +35,18 @@ generated.
 
 ## Documentation
 
-| I need                               | Read                                  |
-| ------------------------------------ | ------------------------------------- |
-| What was decided and why             | [Design](docs/DESIGN.md)              |
-| How the code is wired                | [Architecture](docs/ARCHITECTURE.md)  |
-| Connect a client end to end          | [Integration](docs/INTEGRATION.md)    |
-| Tools, fields, error codes, CLI, env | [Reference](docs/REFERENCE.md)        |
-| Rules for changing the code          | [Development](docs/DEVELOPMENT.md)    |
-| How to know it works                 | [Verification](docs/VERIFICATION.md)  |
-| Deploy on a VPS                      | [Deploy](docs/DEPLOY.md)              |
-| React to a production symptom        | [Playbooks](docs/playbooks/README.md) |
-| Secrets, tokens, reporting           | [Security](docs/SECURITY.md)          |
+| I need                                      | Read                                              |
+| ------------------------------------------- | ------------------------------------------------- |
+| What was decided and why                    | [Design](docs/DESIGN.md)                          |
+| How the code is wired                       | [Architecture](docs/ARCHITECTURE.md)              |
+| Connect a client end to end                 | [Integration](docs/INTEGRATION.md)                |
+| Tools, fields, error codes, CLI, env        | [Reference](docs/REFERENCE.md)                    |
+| Database schema (tables, keys, constraints) | [database-schema.dbml](docs/database-schema.dbml) |
+| Rules for changing the code                 | [Development](docs/DEVELOPMENT.md)                |
+| How to know it works                        | [Verification](docs/VERIFICATION.md)              |
+| Deploy on a VPS                             | [Deploy](docs/DEPLOY.md)                          |
+| React to a production symptom               | [Playbooks](docs/playbooks/README.md)             |
+| Secrets, tokens, reporting                  | [Security](docs/SECURITY.md)                      |
 
 ## Scope
 

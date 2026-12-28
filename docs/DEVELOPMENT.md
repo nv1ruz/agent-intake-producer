@@ -95,6 +95,7 @@ npm run format         # biome format --write .
 npm run build          # tsdown -> dist/index.mjs, dist/server/main.mjs, dist/cli/*.mjs
 npm test               # vitest run
 npm run docs:schemas   # regenerate docs/tools.schema.json
+npm run docs:dbml      # regenerate docs/database-schema.dbml
 ```
 
 Layer leak check (must print nothing):

@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { TOOL_ROLES } from '../src/app/intake/application/index.js';
 import { describeToolSchemas } from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-schema-descriptors.js';
+import {
+  describeDatabaseDbml,
+  openStore,
+} from '../src/app/intake/infrastructure/repositories/sqlite/index.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -38,6 +42,16 @@ describe('documentation', () => {
       for (const role of roles) {
         expect(reference, `${tool} role ${role}`).toContain(role);
       }
+    }
+  });
+
+  it('keeps docs/database-schema.dbml in sync with the sqlite schema', () => {
+    const store = openStore(':memory:');
+    try {
+      const onDisk = readFileSync(join(ROOT, 'docs/database-schema.dbml'), 'utf8');
+      expect(onDisk).toBe(describeDatabaseDbml(store));
+    } finally {
+      store.close();
     }
   });
 
