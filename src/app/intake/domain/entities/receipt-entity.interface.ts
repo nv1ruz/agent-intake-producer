@@ -1,5 +1,6 @@
 import type { AgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 
+/** Fila de recibo emitido: AIR JSON más columnas de búsqueda; append-only. */
 export interface IReceiptEntity {
   receiptId: string;
   unitId: string | null;

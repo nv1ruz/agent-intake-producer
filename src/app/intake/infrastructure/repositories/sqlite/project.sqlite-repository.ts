@@ -15,6 +15,7 @@ const ProjectsFileSchema = z.union([
   z.strictObject({ projects: z.array(ProjectEntrySchema).max(1000) }),
 ]);
 
+/** Repositorio sqlite del registro de proyectos. */
 export class ProjectSqliteRepository implements IProjectRepository {
   private readonly store: Store;
 
@@ -38,6 +39,7 @@ export class ProjectSqliteRepository implements IProjectRepository {
   }
 }
 
+/** Valida el JSON de proyectos (array o `{projects}`) y hace upsert; falla rápido. */
 export function loadProjectsConfig(repository: IProjectRepository, raw: unknown): IProjectEntity[] {
   const parsed = ProjectsFileSchema.safeParse(raw);
   if (!parsed.success) {
@@ -57,6 +59,7 @@ export function loadProjectsConfig(repository: IProjectRepository, raw: unknown)
   }));
 }
 
+/** Lee y aplica el archivo de proyectos configurado. */
 export function loadProjectsFile(repository: IProjectRepository, path: string): IProjectEntity[] {
   return loadProjectsConfig(repository, JSON.parse(readFileSync(path, 'utf8')));
 }

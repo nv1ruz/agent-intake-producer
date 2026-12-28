@@ -17,10 +17,12 @@ export function inputIssues(error: z.ZodError): IProcessIssue[] {
   }));
 }
 
+/** Envuelve datos en un envelope exitoso `{ok:true,...}`. */
 export function ok<T extends object>(data: T): { ok: true } & T {
   return { ...data, ok: true };
 }
 
+/** Envuelve uno o más issues en un envelope de rechazo. */
 export function fail(issue: IProcessIssue | IProcessIssue[]): IToolFailure {
   return { ok: false, issues: Array.isArray(issue) ? issue : [issue] };
 }

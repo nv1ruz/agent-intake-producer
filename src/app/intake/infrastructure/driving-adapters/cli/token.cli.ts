@@ -23,6 +23,7 @@ function parseFlags(args: string[]): Record<string, string> {
   return flags;
 }
 
+/** Punto de entrada del CLI `token` (`issue|revoke|whoami`). */
 export function main(argv: string[]): number {
   const storePath = process.env.PRODUCER_STORE ?? 'store/producer.sqlite';
   mkdirSync(dirname(storePath), { recursive: true });

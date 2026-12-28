@@ -10,6 +10,7 @@ function git(repo: string, args: string[]): { ok: boolean; stdout: string } {
   return { ok: result.status === 0, stdout: result.stdout ?? '' };
 }
 
+/** Ref checker read-only contra un repo git local (`git cat-file`). */
 export class GitRefChecker implements IRefChecker {
   /**
    * Verifica read-only que `ref.id` exista en el commit citado; sin `version`

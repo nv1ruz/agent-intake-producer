@@ -1,3 +1,4 @@
+/** Tool `feed_ingest`: valida records contra `air-feed/v1` y arma el batch comprometido. El schema es la única fuente de verdad y se expone al cliente MCP. */
 import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
@@ -20,9 +21,11 @@ export const FeedIngestInputSchema = z.strictObject({
     ),
 });
 
+export const FEED_INGEST_DESCRIPTION = `Ingest records of one channel into the feed: validates them against air-feed/v1, builds a committed batch, stores records and groups them into units. Idempotent by record source identity. ${ENVELOPE_NOTE}`;
+
 export function createFeedIngestTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
-    description: `Ingest records of one channel into the feed: validates them against air-feed/v1, builds a committed batch, stores records and groups them into units. Idempotent by record source identity. ${ENVELOPE_NOTE}`,
+    description: FEED_INGEST_DESCRIPTION,
     inputShape: FeedIngestInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'feed_ingest', async () => {

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+/** Resultado de `keygen`: id, archivo de la clave y pública base64url. */
 export interface GeneratedKey {
   key_id: string;
   key_file: string;
@@ -53,6 +54,7 @@ function parseFlags(args: string[]): Record<string, string> {
   return flags;
 }
 
+/** Punto de entrada del CLI `keygen`; devuelve el código de salida. */
 export function main(argv: string[]): number {
   const force = argv.includes('--force');
   const flags = parseFlags(argv.filter((arg) => arg !== '--force'));

@@ -2,6 +2,7 @@ import type { IIdentityEntity, ITokenRecordEntity } from '../../../domain/entiti
 import type { ITokenRepository } from '../../../domain/repositories/index.js';
 import type { Store } from './store.js';
 
+/** Repositorio sqlite de tokens por hash (nunca el valor crudo). */
 export class TokenSqliteRepository implements ITokenRepository {
   private readonly store: Store;
 

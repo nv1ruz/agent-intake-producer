@@ -1,0 +1,1044 @@
+[
+  {
+    "name": "feed_ingest",
+    "description": "Ingest records of one channel into the feed: validates them against air-feed/v1, builds a committed batch, stores records and groups them into units. Idempotent by record source identity. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "object",
+          "properties": {
+            "system": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "\\S",
+              "description": "Owning namespace or protocol, e.g. discord, email, git, github."
+            },
+            "type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "\\S",
+              "description": "Reference kind inside the namespace, e.g. message, file."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "\\S",
+              "description": "Identifier inside the namespace, e.g. message id or repository-relative file path."
+            },
+            "uri": {
+              "description": "Optional URI pointing at the referenced artifact.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            },
+            "version": {
+              "description": "Version the reference points at; for git findings, the commit sha.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "\\S"
+            },
+            "digest": {
+              "description": "Optional digest of the referenced content.",
+              "type": "object",
+              "properties": {
+                "algorithm": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S",
+                  "description": "Digest algorithm, e.g. sha256."
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192,
+                  "description": "Digest value in the declared encoding."
+                },
+                "encoding": {
+                  "description": "Encoding of value; hex when omitted.",
+                  "type": "string",
+                  "enum": [
+                    "hex",
+                    "base64",
+                    "base64url"
+                  ]
+                }
+              },
+              "required": [
+                "algorithm",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "metadata": {
+              "description": "Optional extra metadata for the reference.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "system",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "description": "Source of the batch, e.g. the Discord channel or mailbox being ingested."
+        },
+        "scope": {
+          "description": "Optional scope of the batch, including the project it belongs to.",
+          "type": "object",
+          "properties": {
+            "project": {
+              "description": "Project the batch belongs to; its id selects the repository used for investigation.",
+              "type": "object",
+              "properties": {
+                "system": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S",
+                  "description": "Owning namespace or protocol, e.g. discord, email, git, github."
+                },
+                "type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S",
+                  "description": "Reference kind inside the namespace, e.g. message, file."
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S",
+                  "description": "Identifier inside the namespace, e.g. message id or repository-relative file path."
+                },
+                "uri": {
+                  "description": "Optional URI pointing at the referenced artifact.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192
+                },
+                "version": {
+                  "description": "Version the reference points at; for git findings, the commit sha.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "digest": {
+                  "description": "Optional digest of the referenced content.",
+                  "type": "object",
+                  "properties": {
+                    "algorithm": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S",
+                      "description": "Digest algorithm, e.g. sha256."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8192,
+                      "description": "Digest value in the declared encoding."
+                    },
+                    "encoding": {
+                      "description": "Encoding of value; hex when omitted.",
+                      "type": "string",
+                      "enum": [
+                        "hex",
+                        "base64",
+                        "base64url"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "algorithm",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                "metadata": {
+                  "description": "Optional extra metadata for the reference.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "system",
+                "type",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "note": {
+              "description": "Free-form note about the scope.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20000,
+              "pattern": "\\S"
+            },
+            "metadata": {
+              "description": "Optional extra scope metadata.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "additionalProperties": false
+        },
+        "records": {
+          "minItems": 1,
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "\\S",
+                "description": "Unique record id inside the batch."
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "system": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Owning namespace or protocol, e.g. discord, email, git, github."
+                  },
+                  "type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Reference kind inside the namespace, e.g. message, file."
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Identifier inside the namespace, e.g. message id or repository-relative file path."
+                  },
+                  "uri": {
+                    "description": "Optional URI pointing at the referenced artifact.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "version": {
+                    "description": "Version the reference points at; for git findings, the commit sha.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  },
+                  "digest": {
+                    "description": "Optional digest of the referenced content.",
+                    "type": "object",
+                    "properties": {
+                      "algorithm": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "pattern": "\\S",
+                        "description": "Digest algorithm, e.g. sha256."
+                      },
+                      "value": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8192,
+                        "description": "Digest value in the declared encoding."
+                      },
+                      "encoding": {
+                        "description": "Encoding of value; hex when omitted.",
+                        "type": "string",
+                        "enum": [
+                          "hex",
+                          "base64",
+                          "base64url"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "metadata": {
+                    "description": "Optional extra metadata for the reference.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "system",
+                  "type",
+                  "id"
+                ],
+                "additionalProperties": false,
+                "description": "Reference to this exact record in its origin."
+              },
+              "container": {
+                "description": "Channel, thread, mailbox or stream the record lives in.",
+                "type": "object",
+                "properties": {
+                  "system": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Owning namespace or protocol, e.g. discord, email, git, github."
+                  },
+                  "type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Reference kind inside the namespace, e.g. message, file."
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Identifier inside the namespace, e.g. message id or repository-relative file path."
+                  },
+                  "uri": {
+                    "description": "Optional URI pointing at the referenced artifact.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "version": {
+                    "description": "Version the reference points at; for git findings, the commit sha.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  },
+                  "digest": {
+                    "description": "Optional digest of the referenced content.",
+                    "type": "object",
+                    "properties": {
+                      "algorithm": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "pattern": "\\S",
+                        "description": "Digest algorithm, e.g. sha256."
+                      },
+                      "value": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8192,
+                        "description": "Digest value in the declared encoding."
+                      },
+                      "encoding": {
+                        "description": "Encoding of value; hex when omitted.",
+                        "type": "string",
+                        "enum": [
+                          "hex",
+                          "base64",
+                          "base64url"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "metadata": {
+                    "description": "Optional extra metadata for the reference.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "system",
+                  "type",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "author": {
+                "description": "Author of the record.",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "agent",
+                      "service",
+                      "human",
+                      "team",
+                      "system",
+                      "other"
+                    ],
+                    "description": "Actor kind: human, agent, service, team, system or other."
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Stable identifier of the author in its own system."
+                  },
+                  "display_name": {
+                    "description": "Optional human-readable author name.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  },
+                  "metadata": {
+                    "description": "Optional extra metadata about the author.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "occurred_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "RFC 3339 timestamp of the observation; carries its own offset or Z."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000,
+                "pattern": "\\S",
+                "description": "Plain text of the observation; claims are never put here."
+              },
+              "kind": {
+                "description": "Record kind, e.g. message, log_line, email, ticket_comment.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "\\S"
+              },
+              "links": {
+                "description": "Links to other records of the batch.",
+                "type": "object",
+                "properties": {
+                  "reply_to": {
+                    "description": "Record id this record replies to, inside the batch.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  },
+                  "thread": {
+                    "description": "Record id of the thread this record belongs to.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "refs": {
+                "description": "Additional references the record points at.",
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "system": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S",
+                      "description": "Owning namespace or protocol, e.g. discord, email, git, github."
+                    },
+                    "type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S",
+                      "description": "Reference kind inside the namespace, e.g. message, file."
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S",
+                      "description": "Identifier inside the namespace, e.g. message id or repository-relative file path."
+                    },
+                    "uri": {
+                      "description": "Optional URI pointing at the referenced artifact.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8192
+                    },
+                    "version": {
+                      "description": "Version the reference points at; for git findings, the commit sha.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S"
+                    },
+                    "digest": {
+                      "description": "Optional digest of the referenced content.",
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "pattern": "\\S",
+                          "description": "Digest algorithm, e.g. sha256."
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192,
+                          "description": "Digest value in the declared encoding."
+                        },
+                        "encoding": {
+                          "description": "Encoding of value; hex when omitted.",
+                          "type": "string",
+                          "enum": [
+                            "hex",
+                            "base64",
+                            "base64url"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "algorithm",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "metadata": {
+                      "description": "Optional extra metadata for the reference.",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "system",
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Reference to an artifact in a system of record."
+                }
+              },
+              "digest": {
+                "description": "Optional digest of the record text.",
+                "type": "object",
+                "properties": {
+                  "algorithm": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S",
+                    "description": "Digest algorithm, e.g. sha256."
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "description": "Digest value in the declared encoding."
+                  },
+                  "encoding": {
+                    "description": "Encoding of value; hex when omitted.",
+                    "type": "string",
+                    "enum": [
+                      "hex",
+                      "base64",
+                      "base64url"
+                    ]
+                  }
+                },
+                "required": [
+                  "algorithm",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              "metadata": {
+                "description": "Optional source-specific metadata.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "occurred_at",
+              "text"
+            ],
+            "additionalProperties": false,
+            "description": "One observed unit, normalized and uninterpreted: no claim, no class, no judgment."
+          },
+          "description": "Records observed in the source; at least one. Records already stored (by source identity) are skipped."
+        }
+      },
+      "required": [
+        "source",
+        "records"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "unit_take",
+    "description": "Lease the oldest pending unit (optionally for one project) and return its records and registered project. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "Only take a unit belonging to this project id.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S"
+        },
+        "lease_seconds": {
+          "description": "Lease duration in seconds (1..86400); default 900.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "unit_submit",
+    "description": "Submit the proposal for a leased unit: either {disposition:'noise', summary, statement, class} or {claims:[{statement, class, evidence:[{record_uid, excerpt}], verdict, findings, missing?}]}. The server verifies refs, composes, signs and stores receipts. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lease_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S",
+          "description": "Lease token returned by unit_take."
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "disposition": {
+                  "type": "string",
+                  "const": "noise",
+                  "description": "Marks the unit as having no actionable claim."
+                },
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20000,
+                  "pattern": "\\S",
+                  "description": "Why the unit is noise."
+                },
+                "statement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20000,
+                  "pattern": "\\S",
+                  "description": "What the unit said, in one sentence."
+                },
+                "class": {
+                  "type": "string",
+                  "enum": [
+                    "bug",
+                    "feature",
+                    "question",
+                    "docs_gap",
+                    "incident"
+                  ],
+                  "description": "Closest claim class for the noise statement."
+                }
+              },
+              "required": [
+                "disposition",
+                "summary",
+                "statement",
+                "class"
+              ],
+              "additionalProperties": false,
+              "description": "Noise proposal for a unit with no actionable claim."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "claims": {
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "statement": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000,
+                        "pattern": "\\S",
+                        "description": "The claim in one sentence: what is wrong, missing or wanted."
+                      },
+                      "class": {
+                        "type": "string",
+                        "enum": [
+                          "bug",
+                          "feature",
+                          "question",
+                          "docs_gap",
+                          "incident"
+                        ],
+                        "description": "Claim class: bug, feature, question, docs_gap or incident."
+                      },
+                      "evidence": {
+                        "minItems": 1,
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "record_uid": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512,
+                              "pattern": "\\S",
+                              "description": "uid of a record returned by unit_take."
+                            },
+                            "excerpt": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 20000,
+                              "pattern": "\\S",
+                              "description": "Literal substring of the cited record text."
+                            }
+                          },
+                          "required": [
+                            "record_uid",
+                            "excerpt"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Citation of a unit record as evidence."
+                        },
+                        "description": "Cited records backing the claim; at least one."
+                      },
+                      "verdict": {
+                        "type": "string",
+                        "enum": [
+                          "located",
+                          "absent",
+                          "unclear"
+                        ],
+                        "description": "Investigation verdict: located, absent or unclear."
+                      },
+                      "findings": {
+                        "description": "Findings from investigating the project repository.",
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "object",
+                              "properties": {
+                                "system": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "pattern": "\\S",
+                                  "description": "Owning namespace or protocol, e.g. discord, email, git, github."
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "pattern": "\\S",
+                                  "description": "Reference kind inside the namespace, e.g. message, file."
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "pattern": "\\S",
+                                  "description": "Identifier inside the namespace, e.g. message id or repository-relative file path."
+                                },
+                                "uri": {
+                                  "description": "Optional URI pointing at the referenced artifact.",
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 8192
+                                },
+                                "version": {
+                                  "description": "Version the reference points at; for git findings, the commit sha.",
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "pattern": "\\S"
+                                },
+                                "digest": {
+                                  "description": "Optional digest of the referenced content.",
+                                  "type": "object",
+                                  "properties": {
+                                    "algorithm": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 512,
+                                      "pattern": "\\S",
+                                      "description": "Digest algorithm, e.g. sha256."
+                                    },
+                                    "value": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 8192,
+                                      "description": "Digest value in the declared encoding."
+                                    },
+                                    "encoding": {
+                                      "description": "Encoding of value; hex when omitted.",
+                                      "type": "string",
+                                      "enum": [
+                                        "hex",
+                                        "base64",
+                                        "base64url"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "algorithm",
+                                    "value"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "metadata": {
+                                  "description": "Optional extra metadata for the reference.",
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "system",
+                                "type",
+                                "id"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Reference to the artifact found, e.g. a git file at a commit sha."
+                            },
+                            "note": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 20000,
+                              "pattern": "\\S",
+                              "description": "Why this finding matters for the claim."
+                            },
+                            "symbol": {
+                              "description": "Optional symbol name inside the referenced file.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512,
+                              "pattern": "\\S"
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "note"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Repository finding supporting the claim."
+                        }
+                      },
+                      "missing": {
+                        "description": "What is still missing to act on the claim.",
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000,
+                          "pattern": "\\S"
+                        }
+                      }
+                    },
+                    "required": [
+                      "statement",
+                      "class",
+                      "evidence",
+                      "verdict"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One candidate claim extracted from the unit."
+                  },
+                  "description": "One or more claims extracted from the unit."
+                }
+              },
+              "required": [
+                "claims"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Proposal for the unit: noise or one or more claims."
+        }
+      },
+      "required": [
+        "lease_token",
+        "result"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "candidate_list",
+    "description": "List open candidates (morning view) with title, class, project, claim level, mentions and evidence. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "Only list candidates of this project id.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S"
+        },
+        "class": {
+          "description": "Only list candidates of this claim class.",
+          "type": "string",
+          "enum": [
+            "bug",
+            "feature",
+            "question",
+            "docs_gap",
+            "incident"
+          ]
+        },
+        "limit": {
+          "description": "Maximum number of candidates to return (1..200); default 50.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "candidate_decide",
+    "description": "Record a human decision (accepted|rejected) on a candidate as a new signed receipt that supersedes it. Requires a human identity. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "receipt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S",
+          "description": "receipt_id of the open candidate to decide on."
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "rejected"
+          ],
+          "description": "accepted to take the candidate or rejected to dismiss it."
+        },
+        "notes": {
+          "description": "Optional human note recorded on the decision.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "receipt_id",
+        "decision"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "receipt_get",
+    "description": "Return a stored AIR receipt verbatim, ready for offline air-verify. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "receipt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S",
+          "description": "receipt_id of the stored AIR receipt to fetch."
+        }
+      },
+      "required": [
+        "receipt_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "status",
+    "description": "Operational counters: pending/leased/done units, receipts, open candidates and last ingest time. Returns a JSON envelope: {ok:true, ...} or {ok:false, issues:[...]}.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "description": "No parameters: status takes an empty object."
+    }
+  }
+]

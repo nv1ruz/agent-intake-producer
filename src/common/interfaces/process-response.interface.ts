@@ -12,6 +12,7 @@ export const EProcessStatus = {
   ERROR: 'error',
 } as const;
 
+/** Unión de los valores posibles de estado de proceso. */
 export type EProcessStatus = (typeof EProcessStatus)[keyof typeof EProcessStatus];
 
 /** Rechazo con `code` estable para clientes y `path` JSON Pointer opcional. */

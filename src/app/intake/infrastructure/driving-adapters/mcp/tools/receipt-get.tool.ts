@@ -1,3 +1,4 @@
+/** Tool `receipt_get`: devuelve un recibo guardado para `air-verify`. El schema es la única fuente de verdad y se expone al cliente MCP. */
 import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
@@ -8,9 +9,11 @@ export const ReceiptGetInputSchema = z.strictObject({
   receipt_id: IdSchema.describe('receipt_id of the stored AIR receipt to fetch.'),
 });
 
+export const RECEIPT_GET_DESCRIPTION = `Return a stored AIR receipt verbatim, ready for offline air-verify. ${ENVELOPE_NOTE}`;
+
 export function createReceiptGetTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
-    description: `Return a stored AIR receipt verbatim, ready for offline air-verify. ${ENVELOPE_NOTE}`,
+    description: RECEIPT_GET_DESCRIPTION,
     inputShape: ReceiptGetInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'receipt_get', async () => {

@@ -9,14 +9,17 @@ import {
 import type { IReceiptSigner } from '../../domain/services/receipt-signer.interface.js';
 import { registerSecret } from './json-logger.service.js';
 
+/** Identidad de firmante por defecto si `AIR_SIGNER_ID` no está definida. */
 export const DEFAULT_SIGNER_ID = 'intake-producer@0.1';
 
+/** Opciones de construcción del firmante Ed25519. */
 export interface IEd25519SignerOptions {
   keyId: string;
   signer: { type: 'agent'; id: string };
   privateKey: KeyObject;
 }
 
+/** Firmante de recibos con Ed25519; el hash y la firma salen del contrato AIR. */
 export class Ed25519ReceiptSigner implements IReceiptSigner {
   public readonly keyId: string;
   public readonly signer: { type: 'agent'; id: string };

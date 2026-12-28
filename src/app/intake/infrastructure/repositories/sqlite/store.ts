@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
+/** Handle del store sqlite: conexión abierta y cierre. */
 export interface Store {
   db: DatabaseSync;
   close(): void;

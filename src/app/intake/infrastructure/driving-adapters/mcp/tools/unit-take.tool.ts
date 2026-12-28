@@ -1,3 +1,4 @@
+/** Tool `unit_take`: reserva una unidad pendiente con lease y TTL. El schema es la única fuente de verdad y se expone al cliente MCP. */
 import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
@@ -15,9 +16,11 @@ export const UnitTakeInputSchema = z.strictObject({
     .describe('Lease duration in seconds (1..86400); default 900.'),
 });
 
+export const UNIT_TAKE_DESCRIPTION = `Lease the oldest pending unit (optionally for one project) and return its records and registered project. ${ENVELOPE_NOTE}`;
+
 export function createUnitTakeTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
-    description: `Lease the oldest pending unit (optionally for one project) and return its records and registered project. ${ENVELOPE_NOTE}`,
+    description: UNIT_TAKE_DESCRIPTION,
     inputShape: UnitTakeInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'unit_take', async () => {

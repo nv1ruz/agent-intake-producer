@@ -139,11 +139,15 @@ deploy that introduces tables.
 
 ## Troubleshooting
 
-| Symptom                                              | Cause                                  | Fix                                                             |
-| ---------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------- |
-| `401` on every request                               | missing, revoked or wrong token        | `npm run token -- whoami <token>`; issue a new token            |
-| `404` or `405`                                       | wrong path or method                   | clients must `POST /mcp`                                        |
-| `{ok:false, code:"auth.forbidden"}` from a tool      | token role does not include that tool  | issue a token with the right role                               |
-| `{ok:false, code:"lease.expired"}`                   | the unit lease TTL passed              | `unit_take` again; the unit returned to pending                 |
-| start fails with `AIR_KEY_ID`/`AIR_SIGNING_KEY_FILE` | missing signing environment            | check `.env` and key file permissions (`600`, owner `producer`) |
-| store locked / write errors                          | second process on the same sqlite file | run exactly one server instance per `PRODUCER_STORE`            |
+For incident procedures see the [playbooks index](playbooks/README.md).
+
+| Symptom                                              | Cause                                           | Fix                                                             |
+| ---------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| `401` on every request                               | missing, revoked or wrong token                 | `npm run token -- whoami <token>`; issue a new token            |
+| `404` or `405`                                       | wrong path or method                            | clients must `POST /mcp`                                        |
+| `{ok:false, code:"auth.forbidden"}` from a tool      | token role does not include that tool           | issue a token with the right role                               |
+| `{ok:false, code:"lease.expired"}`                   | the unit lease TTL passed                       | `unit_take` again; the unit returned to pending                 |
+| start fails with `AIR_KEY_ID`/`AIR_SIGNING_KEY_FILE` | missing signing environment                     | check `.env` and key file permissions (`600`, owner `producer`) |
+| store locked / write errors                          | second process on the same sqlite file          | run exactly one server instance per `PRODUCER_STORE`            |
+| units stuck pending or leased                        | lease TTL, wrong project filter, crashed worker | [stuck units playbook](playbooks/stuck-units.md)                |
+| need to rotate the signing key                       | key leaked or scheduled rotation                | [rotate signing key playbook](playbooks/rotate-signing-key.md)  |

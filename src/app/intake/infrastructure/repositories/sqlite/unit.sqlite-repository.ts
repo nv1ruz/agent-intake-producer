@@ -17,6 +17,7 @@ interface IUnitRecordEntryRow {
   batch_created_at: string;
 }
 
+/** Repositorio sqlite de unidades y leases (claim por CAS, expiración por TTL). */
 export class UnitSqliteRepository implements IUnitRepository {
   private readonly store: Store;
 

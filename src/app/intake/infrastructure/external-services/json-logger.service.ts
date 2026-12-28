@@ -1,5 +1,6 @@
 import type { ILogger, LogLevel } from '../../domain/services/logger.interface.js';
 
+/** Destino de líneas JSON de log; los tests lo reemplazan. */
 export type LogSink = (line: string) => void;
 
 const secrets = new Set<string>();
@@ -28,6 +29,7 @@ export function registerSecret(value: string): void {
   }
 }
 
+/** Reemplaza por `[REDACTED]` cualquier secreto registrado presente en el texto. */
 export function redactText(text: string): string {
   let output = text;
   for (const secret of secrets) {
@@ -38,6 +40,7 @@ export function redactText(text: string): string {
   return output;
 }
 
+/** Redacta recursivamente un valor: campos sensibles por nombre y secretos por contenido. */
 export function redactValue(value: unknown, depth = 0): unknown {
   if (depth > 8) return '[TRUNCATED]';
   if (typeof value === 'string') return redactText(value);
@@ -54,6 +57,7 @@ export function redactValue(value: unknown, depth = 0): unknown {
   return output;
 }
 
+/** Escribe un evento JSON-line redactado en el sink activo. */
 export function logEvent(
   level: LogLevel,
   event: string,

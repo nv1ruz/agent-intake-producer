@@ -17,6 +17,7 @@ import type { IFindingRefCheck } from './ref-checker.interface.js';
 /** Identidad de servicio que firma los checks de refs; debe diferir del actor del recibo. */
 export const REF_CHECKER_ACTOR: AgentIntakeActor = { type: 'service', id: 'service:ref-checker' };
 
+/** Claim ya validado por el caso de uso, listo para componer el recibo. */
 export interface IClaimDraft {
   statement: string;
   className: AgentIntakeClaimClass;
@@ -26,12 +27,14 @@ export interface IClaimDraft {
   citations: Array<{ entry: IUnitRecordEntryEntity; excerpt: string }>;
 }
 
+/** Propuesta de ruido lista para componer su recibo. */
 export interface INoiseDraft {
   statement: string;
   className: AgentIntakeClaimClass;
   summary: string;
 }
 
+/** Contexto común de composición: actor, unidad y ventana de tiempos. */
 export interface IComposeParams {
   receiptId?: string;
   actor: AgentIntakeActor;
@@ -41,12 +44,14 @@ export interface IComposeParams {
   issuedAt: string;
 }
 
+/** Vínculo a otro recibo (duplicado o resurgido) con hash opcional. */
 export interface IReceiptLink {
   receiptId: string;
   contentHash?: string;
   note?: string;
 }
 
+/** Datos de la decisión humana: original, decisor y momento. */
 export interface IDecisionParams {
   receiptId?: string;
   actor: AgentIntakeActor;

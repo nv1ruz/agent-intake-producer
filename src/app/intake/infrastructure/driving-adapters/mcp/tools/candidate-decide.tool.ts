@@ -1,3 +1,4 @@
+/** Tool `candidate_decide`: decisión humana que emite un recibo nuevo. El schema es la única fuente de verdad y se expone al cliente MCP. */
 import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
@@ -12,9 +13,11 @@ export const CandidateDecideInputSchema = z.strictObject({
   notes: LongStringSchema.optional().describe('Optional human note recorded on the decision.'),
 });
 
+export const CANDIDATE_DECIDE_DESCRIPTION = `Record a human decision (accepted|rejected) on a candidate as a new signed receipt that supersedes it. Requires a human identity. ${ENVELOPE_NOTE}`;
+
 export function createCandidateDecideTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
-    description: `Record a human decision (accepted|rejected) on a candidate as a new signed receipt that supersedes it. Requires a human identity. ${ENVELOPE_NOTE}`,
+    description: CANDIDATE_DECIDE_DESCRIPTION,
     inputShape: CandidateDecideInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'candidate_decide', async () => {

@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
+/** Clases de claim del contrato, para enums de zod. */
 export const CLAIM_CLASSES = ['bug', 'feature', 'question', 'docs_gap', 'incident'] as const;
+/** Veredictos de investigación admitidos. */
 export const CLAIM_VERDICTS = ['located', 'absent', 'unclear'] as const;
+/** Tipos de actor AIR. */
 export const ACTOR_TYPES = ['agent', 'service', 'human', 'team', 'system', 'other'] as const;
+/** Codificaciones de digest admitidas. */
 export const DIGEST_ENCODINGS = ['hex', 'base64', 'base64url'] as const;
 
 // Límites tomados del contrato AIR (`air-feed/v1` y `agent-intake-receipt/v1.0`):
@@ -10,12 +14,18 @@ export const DIGEST_ENCODINGS = ['hex', 'base64', 'base64url'] as const;
 // describen la misma forma para que el cliente MCP la descubra completa.
 const NON_BLANK = /\S/;
 
+/** String AIR corto: 1..512 con al menos un carácter no blanco. */
 export const ShortStringSchema = z.string().min(1).max(512).regex(NON_BLANK);
+/** String AIR largo: 1..20000 con al menos un carácter no blanco. */
 export const LongStringSchema = z.string().min(1).max(20000).regex(NON_BLANK);
+/** Identificador AIR: 1..512 con al menos un carácter no blanco. */
 export const IdSchema = z.string().min(1).max(512).regex(NON_BLANK);
+/** Timestamp RFC 3339, con `Z` u offset. */
 export const TimestampSchema = z.iso.datetime({ offset: true });
+/** Objeto JSON libre (claves string). */
 export const MetadataSchema = z.record(z.string(), z.unknown());
 
+/** Digest de contenido (`algorithm`, `value`, `encoding?`). */
 export const DigestSchema = z
   .strictObject({
     algorithm: ShortStringSchema.describe('Digest algorithm, e.g. sha256.'),
@@ -56,6 +66,7 @@ export const FeedRecordLinksSchema = z
   })
   .describe('Links between records of the same batch.');
 
+/** Autor del record según el contrato del feed. */
 export const FeedAuthorSchema = z
   .strictObject({
     type: z.enum(ACTOR_TYPES).describe('Actor kind: human, agent, service, team, system or other.'),

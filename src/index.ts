@@ -6,6 +6,7 @@ export * from './app/intake/domain/repositories/index.js';
 export * from './app/intake/domain/services/index.js';
 export * from './app/intake/infrastructure/driving-adapters/cli/index.js';
 export * from './app/intake/infrastructure/driving-adapters/mcp/index.js';
+export { describeToolSchemas } from './app/intake/infrastructure/driving-adapters/mcp/tool-schema-descriptors.js';
 export * from './app/intake/infrastructure/external-services/index.js';
 export * from './app/intake/infrastructure/repositories/sqlite/index.js';
 export * from './common/interfaces/index.js';

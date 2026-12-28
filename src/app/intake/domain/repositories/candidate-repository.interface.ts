@@ -1,5 +1,6 @@
 import type { CandidateStatus, ICandidateEntity } from '../entities/index.js';
 
+/** Candidato con el hash del recibo que lo referencia. */
 export interface ICandidateWithContentHash {
   candidate: ICandidateEntity;
   contentHash: string | null;

@@ -1,3 +1,4 @@
+/** Tool `unit_submit`: propuesta del worker sobre una unidad en lease. El schema es la única fuente de verdad y se expone al cliente MCP. */
 import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
@@ -84,9 +85,11 @@ export const UnitSubmitInputSchema = z.strictObject({
   result: UnitSubmitResultSchema.describe('Proposal for the unit: noise or one or more claims.'),
 });
 
+export const UNIT_SUBMIT_DESCRIPTION = `Submit the proposal for a leased unit: either {disposition:'noise', summary, statement, class} or {claims:[{statement, class, evidence:[{record_uid, excerpt}], verdict, findings, missing?}]}. The server verifies refs, composes, signs and stores receipts. ${ENVELOPE_NOTE}`;
+
 export function createUnitSubmitTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
-    description: `Submit the proposal for a leased unit: either {disposition:'noise', summary, statement, class} or {claims:[{statement, class, evidence:[{record_uid, excerpt}], verdict, findings, missing?}]}. The server verifies refs, composes, signs and stores receipts. ${ENVELOPE_NOTE}`,
+    description: UNIT_SUBMIT_DESCRIPTION,
     inputShape: UnitSubmitInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'unit_submit', async () => {

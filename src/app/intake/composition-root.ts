@@ -46,11 +46,13 @@ import {
   UnitSqliteRepository,
 } from './infrastructure/repositories/sqlite/index.js';
 
+/** Dependencias externas que necesita el módulo para arrancar. */
 export interface IntakeModuleOptions {
   store: Store;
   signer?: IReceiptSigner;
 }
 
+/** Puertos de persistencia expuestos para configuración y pruebas. */
 export interface IntakeModuleRepositories {
   feed: IFeedRepository;
   unit: IUnitRepository;
@@ -60,6 +62,7 @@ export interface IntakeModuleRepositories {
   token: ITokenRepository;
 }
 
+/** Servicios de dominio y adaptadores compartidos por los casos de uso. */
 export interface IntakeModuleServices {
   segmentRecords: SegmentRecordsService;
   normalizeStatement: NormalizeStatementService;
@@ -67,6 +70,7 @@ export interface IntakeModuleServices {
   refChecker: IRefChecker;
 }
 
+/** Módulo de intake cableado: casos de uso, token manager, logger y puertos. */
 export interface IntakeModule {
   useCases: IIntakeUseCases;
   tokenManager: TokenManagerService;

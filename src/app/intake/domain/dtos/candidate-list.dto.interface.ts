@@ -1,5 +1,6 @@
 import type { ClaimClass, IIdentityEntity } from '../entities/index.js';
 
+/** Filtros de la vista de la mañana. */
 export interface ICandidateListPayloadDto {
   identity: IIdentityEntity;
   project?: string;
@@ -7,6 +8,7 @@ export interface ICandidateListPayloadDto {
   limit?: number;
 }
 
+/** Evidencia de un candidato, agregada y deduplicada. */
 export interface ICandidateEvidenceDto {
   id: string;
   kind: string;
@@ -16,6 +18,7 @@ export interface ICandidateEvidenceDto {
   excerpt?: string;
 }
 
+/** Candidato abierto listo para revisión humana. */
 export interface ICandidateSummaryDto {
   receipt_id: string;
   title: string;
@@ -28,6 +31,7 @@ export interface ICandidateSummaryDto {
   evidence: ICandidateEvidenceDto[];
 }
 
+/** Lista de candidatos abiertos. */
 export interface ICandidateListResultDto {
   candidates: ICandidateSummaryDto[];
 }

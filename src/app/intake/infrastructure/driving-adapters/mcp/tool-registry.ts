@@ -11,6 +11,7 @@ import {
   createUnitTakeTool,
 } from './tools/index.js';
 
+/** Arma el mapa tool → definición a partir de los casos de uso cableados. */
 export function buildToolset(useCases: IIntakeUseCases): Record<ToolName, IToolDefinition> {
   return {
     feed_ingest: createFeedIngestTool(useCases),

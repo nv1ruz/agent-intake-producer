@@ -7,6 +7,7 @@ import type {
 import type { IFeedRepository } from '../../../domain/repositories/index.js';
 import type { Store } from './store.js';
 
+/** Repositorio sqlite de batches y records; no abre transacciones propias. */
 export class FeedSqliteRepository implements IFeedRepository {
   private readonly store: Store;
 

@@ -1,3 +1,4 @@
+/** Tool `candidate_list`: vista de la mañana de candidatos abiertos. El schema es la única fuente de verdad y se expone al cliente MCP. */
 import { z } from 'zod';
 import type { IIntakeUseCases } from '../../../../application/index.js';
 import { ENVELOPE_NOTE, type IToolDefinition } from '../tool-definition.interface.js';
@@ -16,9 +17,11 @@ export const CandidateListInputSchema = z.strictObject({
     .describe('Maximum number of candidates to return (1..200); default 50.'),
 });
 
+export const CANDIDATE_LIST_DESCRIPTION = `List open candidates (morning view) with title, class, project, claim level, mentions and evidence. ${ENVELOPE_NOTE}`;
+
 export function createCandidateListTool(useCases: IIntakeUseCases): IToolDefinition {
   return {
-    description: `List open candidates (morning view) with title, class, project, claim level, mentions and evidence. ${ENVELOPE_NOTE}`,
+    description: CANDIDATE_LIST_DESCRIPTION,
     inputShape: CandidateListInputSchema.shape,
     invoke: (identity, input) =>
       runTool(identity, 'candidate_list', async () => {
