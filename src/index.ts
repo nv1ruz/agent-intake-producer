@@ -1,1 +1,17 @@
-export {};
+export * from './air/compose.js';
+export * from './air/ref_check.js';
+export { loadSignerFromEnv, type ReceiptSigner } from './air/signer.js';
+export * from './auth.js';
+export { logEvent, setLogSink } from './log.js';
+export { loadProjectsConfig, loadProjectsFile, upsertProject } from './projects/config.js';
+export { createProducerServer } from './server/mcp.js';
+export { openStore, type Store } from './store/db.js';
+export { candidateDecide } from './tools/candidate_decide.js';
+export { candidateList } from './tools/candidate_list.js';
+export { TOOL_ROLES, type ToolName, visibleTools } from './tools/catalog.js';
+export * from './tools/envelope.js';
+export { feedIngest } from './tools/feed_ingest.js';
+export { receiptGet } from './tools/receipt_get.js';
+export { statusTool } from './tools/status.js';
+export { createUnitSubmit } from './tools/unit_submit.js';
+export { unitTake } from './tools/unit_take.js';
