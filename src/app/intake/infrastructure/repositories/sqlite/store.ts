@@ -7,13 +7,6 @@ export interface Store {
 }
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS projects (
-  id TEXT PRIMARY KEY,
-  repo TEXT NOT NULL,
-  branch TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS tokens (
   token_hash TEXT PRIMARY KEY,
   identity_id TEXT NOT NULL,

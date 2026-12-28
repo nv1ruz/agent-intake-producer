@@ -1,13 +1,6 @@
 // Generado desde src/app/intake/infrastructure/repositories/sqlite/store.ts (SCHEMA).
 // No editar a mano: corré `npm run docs:dbml`.
 
-Table projects {
-  id text [pk]
-  repo text [not null]
-  branch text [not null]
-  created_at text [not null]
-}
-
 Table tokens {
   token_hash text [pk]
   identity_id text [not null]

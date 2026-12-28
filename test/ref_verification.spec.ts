@@ -36,14 +36,23 @@ function makeRepo(): { repo: string; sha: string } {
   return { repo, sha };
 }
 
-function setupStore(projectId: string, projectRepo: string | null): Store {
-  const store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-refs-')), 'store.sqlite'));
-  if (projectRepo) {
-    store.db
-      .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-      .run(projectId, projectRepo, 'main', new Date().toISOString());
-  }
-  return store;
+function setupStore(): Store {
+  return openStore(join(mkdtempSync(join(tmpdir(), 'producer-refs-')), 'store.sqlite'));
+}
+
+function setupModule(
+  projectId: string,
+  projectRepo: string | null,
+): { store: Store; module: IntakeModule } {
+  const store = setupStore();
+  return {
+    store,
+    module: createIntakeModule({
+      store,
+      signer,
+      projects: projectRepo ? [{ id: projectId, repo: projectRepo, branch: 'main' }] : [],
+    }),
+  };
 }
 
 async function takeLeasedUnit(module: IntakeModule, projectId: string) {
@@ -119,8 +128,7 @@ async function receiptOf(store: Store, receiptId: string): Promise<AgentIntakeRe
 describe('ref verification', () => {
   it('grounds a claim when the finding ref exists at the cited commit', async () => {
     const { repo, sha } = makeRepo();
-    const store = setupStore('nv1-ai', repo);
-    const module = createIntakeModule({ store, signer });
+    const { store, module } = setupModule('nv1-ai', repo);
     const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
     const result = await module.useCases.submitUnit.execute({
@@ -158,8 +166,7 @@ describe('ref verification', () => {
 
   it('checks a finding without a version against the project branch head', async () => {
     const { repo, sha } = makeRepo();
-    const store = setupStore('nv1-ai', repo);
-    const module = createIntakeModule({ store, signer });
+    const { store, module } = setupModule('nv1-ai', repo);
     const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
     const result = await module.useCases.submitUnit.execute({
@@ -183,8 +190,7 @@ describe('ref verification', () => {
 
   it('does not ground a claim when the ref is missing at the cited commit', async () => {
     const { repo, sha } = makeRepo();
-    const store = setupStore('nv1-ai', repo);
-    const module = createIntakeModule({ store, signer });
+    const { store, module } = setupModule('nv1-ai', repo);
     const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
     const result = await module.useCases.submitUnit.execute({
@@ -214,8 +220,7 @@ describe('ref verification', () => {
   });
 
   it('leaves the claim cited when the project has no configured repo', async () => {
-    const store = setupStore('nv1-ai', null);
-    const module = createIntakeModule({ store, signer });
+    const { store, module } = setupModule('nv1-ai', null);
     const { lease, recordUids } = await takeLeasedUnit(module, 'nv1-ai');
 
     const result = await module.useCases.submitUnit.execute({

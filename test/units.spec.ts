@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
 import { describe, expect, it } from 'vitest';
-import { createIntakeModule, type IntakeModule } from '../src/app/intake/composition-root.js';
+import {
+  createIntakeModule as createModule,
+  type IntakeModule,
+} from '../src/app/intake/composition-root.js';
 import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
 import {
   openStore,
@@ -13,17 +16,17 @@ import { EProcessStatus } from '../src/common/interfaces/index.js';
 
 const ingestIdentity: IIdentityEntity = { id: 'discord-bot', type: 'agent', role: 'ingest' };
 const workerIdentity: IIdentityEntity = { id: 'worker-1', type: 'agent', role: 'worker' };
+const projects = [
+  { id: 'nv1-ai', repo: '/repos/nv1-ai', branch: 'main' },
+  { id: 'other', repo: '/repos/other', branch: 'main' },
+];
+
+function createIntakeModule(options: { store: Store }): IntakeModule {
+  return createModule({ ...options, projects });
+}
 
 function tempStore(): Store {
-  const store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-units-')), 'store.sqlite'));
-  const now = new Date().toISOString();
-  store.db
-    .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-    .run('nv1-ai', '/repos/nv1-ai', 'main', now);
-  store.db
-    .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-    .run('other', '/repos/other', 'main', now);
-  return store;
+  return openStore(join(mkdtempSync(join(tmpdir(), 'producer-units-')), 'store.sqlite'));
 }
 
 function record(

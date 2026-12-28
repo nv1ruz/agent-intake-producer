@@ -55,11 +55,11 @@ let submit: (
 
 beforeAll(async () => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-submit-')), 'store.sqlite'));
-  store.db
-    .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-    .run('nv1-ai', '/repos/nv1-ai', 'main', new Date().toISOString());
-
-  module = createIntakeModule({ store, signer });
+  module = createIntakeModule({
+    store,
+    signer,
+    projects: [{ id: 'nv1-ai', repo: '/repos/nv1-ai', branch: 'main' }],
+  });
   const ingest = await module.useCases.ingestFeed.execute({
     identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
@@ -225,7 +225,11 @@ describe('unit_submit', () => {
   it('emits a noise receipt for a unit with no actionable claim', async () => {
     const setup = await (async () => {
       const fresh = openStore(join(mkdtempSync(join(tmpdir(), 'producer-noise-')), 'store.sqlite'));
-      const freshModule = createIntakeModule({ store: fresh, signer });
+      const freshModule = createIntakeModule({
+        store: fresh,
+        signer,
+        projects: [{ id: 'nv1-ai', repo: '/repos/nv1-ai', branch: 'main' }],
+      });
       const ingest = await freshModule.useCases.ingestFeed.execute({
         identity: ingestIdentity,
         source: { system: 'discord', type: 'channel', id: 'soporte' },
@@ -267,7 +271,11 @@ describe('unit_submit', () => {
 
   it('emits one receipt per claim', async () => {
     const fresh = openStore(join(mkdtempSync(join(tmpdir(), 'producer-multi-')), 'store.sqlite'));
-    const freshModule = createIntakeModule({ store: fresh, signer });
+    const freshModule = createIntakeModule({
+      store: fresh,
+      signer,
+      projects: [{ id: 'nv1-ai', repo: '/repos/nv1-ai', branch: 'main' }],
+    });
     const ingest = await freshModule.useCases.ingestFeed.execute({
       identity: ingestIdentity,
       source: { system: 'discord', type: 'channel', id: 'soporte' },

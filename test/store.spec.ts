@@ -24,17 +24,10 @@ describe('store', () => {
         }>
       ).map((row) => row.name);
 
-      for (const table of [
-        'projects',
-        'tokens',
-        'batches',
-        'records',
-        'units',
-        'unit_records',
-        'receipts',
-      ]) {
+      for (const table of ['tokens', 'batches', 'records', 'units', 'unit_records', 'receipts']) {
         expect(tables).toContain(table);
       }
+      expect(tables).not.toContain('projects');
     } finally {
       store.close();
     }
@@ -44,14 +37,18 @@ describe('store', () => {
     const path = tempStorePath();
     const first = openStore(path);
     first.db
-      .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-      .run('nv1-ai', '/repos/nv1-ai', 'main', '2026-12-27T00:00:00Z');
+      .prepare(
+        'insert into tokens (token_hash, identity_id, identity_type, role, created_at) values (?, ?, ?, ?, ?)',
+      )
+      .run('hash-1', 'worker-1', 'agent', 'worker', '2026-12-27T00:00:00Z');
     first.close();
 
     const second = openStore(path);
     try {
-      const row = second.db.prepare('select repo, branch from projects where id = ?').get('nv1-ai');
-      expect(row).toMatchObject({ repo: '/repos/nv1-ai', branch: 'main' });
+      const row = second.db
+        .prepare('select identity_id, role from tokens where token_hash = ?')
+        .get('hash-1');
+      expect(row).toMatchObject({ identity_id: 'worker-1', role: 'worker' });
     } finally {
       second.close();
     }

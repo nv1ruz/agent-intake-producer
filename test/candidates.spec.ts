@@ -43,14 +43,20 @@ function makeRepo(): { repo: string; sha: string } {
   return { repo, sha };
 }
 
-function newStore(projectId: string, repo: string | null): Store {
-  const store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-cand-')), 'store.sqlite'));
-  if (repo) {
-    store.db
-      .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-      .run(projectId, repo, 'main', new Date().toISOString());
-  }
-  return store;
+function newStore(): Store {
+  return openStore(join(mkdtempSync(join(tmpdir(), 'producer-cand-')), 'store.sqlite'));
+}
+
+function newModule(projectId: string, repo: string | null): { store: Store; module: IntakeModule } {
+  const store = newStore();
+  return {
+    store,
+    module: createIntakeModule({
+      store,
+      signer,
+      projects: repo ? [{ id: projectId, repo, branch: 'main' }] : [],
+    }),
+  };
 }
 
 function evidenceRecords(): AirFeedRecord[] {
@@ -77,8 +83,7 @@ function evidenceRecords(): AirFeedRecord[] {
 
 async function groundedCase(projectId = 'nv1-ai'): Promise<Case> {
   const { repo, sha } = makeRepo();
-  const store = newStore(projectId, repo);
-  const module = createIntakeModule({ store, signer });
+  const { store, module } = newModule(projectId, repo);
   await module.useCases.ingestFeed.execute({
     identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },
@@ -121,8 +126,7 @@ async function groundedCase(projectId = 'nv1-ai'): Promise<Case> {
 }
 
 async function citedCase(projectId = 'otro'): Promise<Case> {
-  const store = newStore(projectId, null);
-  const module = createIntakeModule({ store, signer });
+  const { store, module } = newModule(projectId, null);
   await module.useCases.ingestFeed.execute({
     identity: ingestIdentity,
     source: { system: 'discord', type: 'channel', id: 'soporte' },

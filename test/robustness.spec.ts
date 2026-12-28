@@ -250,10 +250,11 @@ describe('robustness fixes', () => {
     const local = openStore(
       join(mkdtempSync(join(tmpdir(), 'producer-robust-ref-')), 'store.sqlite'),
     );
-    const localModule = createIntakeModule({ store: local, signer });
-    local.db
-      .prepare('insert into projects (id, repo, branch, created_at) values (?, ?, ?, ?)')
-      .run('nv1-ai', repo, 'main', new Date().toISOString());
+    const localModule = createIntakeModule({
+      store: local,
+      signer,
+      projects: [{ id: 'nv1-ai', repo, branch: 'main' }],
+    });
     await localModule.useCases.ingestFeed.execute({
       identity: ingestIdentity,
       source: { system: 'discord', type: 'channel', id: 'soporte' },

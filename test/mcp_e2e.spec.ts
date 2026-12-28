@@ -10,7 +10,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createIntakeModule } from '../src/app/intake/composition-root.js';
-import { loadProjectsConfig } from '../src/app/intake/infrastructure/config/index.js';
 import { createProducerServer } from '../src/app/intake/infrastructure/driving-adapters/mcp/index.js';
 import {
   openStore,
@@ -67,10 +66,8 @@ beforeAll(async () => {
   const { repo, sha } = makeRepo();
   repoSha = sha;
   store = openStore(join(mkdtempSync(join(tmpdir(), 'producer-e2e-')), 'store.sqlite'));
-  const module = createIntakeModule({ store, signer });
-  loadProjectsConfig(module.repositories.project, {
-    projects: [{ id: 'nv1-ai', repo, branch: 'main' }],
-  });
+  const projects = [{ id: 'nv1-ai', repo, branch: 'main' }];
+  const module = createIntakeModule({ store, signer, projects });
 
   tokens = {
     ingest: module.tokenManager.issueToken({ id: 'discord-bot', type: 'agent', role: 'ingest' }),
@@ -83,7 +80,7 @@ beforeAll(async () => {
     reader: module.tokenManager.issueToken({ id: 'ops-reader', type: 'agent', role: 'reader' }),
   };
 
-  server = createProducerServer(createIntakeModule({ store, signer }));
+  server = createProducerServer(createIntakeModule({ store, signer, projects }));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address() as AddressInfo;
   baseUrl = new URL(`http://127.0.0.1:${address.port}`);

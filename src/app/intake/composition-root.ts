@@ -11,6 +11,7 @@ import {
   TakeUnitUseCase,
 } from './application/index.js';
 import type { ILogger } from './application/ports/index.js';
+import type { IProjectEntity } from './domain/entities/index.js';
 import type {
   ICandidateRepository,
   IFeedRepository,
@@ -26,6 +27,7 @@ import {
   ReceiptComposerService,
   SegmentRecordsService,
 } from './domain/services/index.js';
+import { ProjectConfigRepository } from './infrastructure/config/index.js';
 import {
   GitRefChecker,
   JsonLoggerService,
@@ -34,7 +36,6 @@ import {
 import {
   CandidateSqliteRepository,
   FeedSqliteRepository,
-  ProjectSqliteRepository,
   ReceiptSqliteRepository,
   SqliteUnitOfWork,
   type Store,
@@ -46,6 +47,8 @@ import {
 export interface IntakeModuleOptions {
   store: Store;
   signer?: IReceiptSigner;
+  /** Proyectos investigables iniciales (config del operador). */
+  projects?: IProjectEntity[];
 }
 
 /** Puertos de persistencia expuestos para configuración y pruebas. */
@@ -99,7 +102,8 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
   const unitRepository = new UnitSqliteRepository(store);
   const receiptRepository = new ReceiptSqliteRepository(store);
   const candidateRepository = new CandidateSqliteRepository(store);
-  const projectRepository = new ProjectSqliteRepository(store);
+  const projectRepository = new ProjectConfigRepository();
+  for (const project of options.projects ?? []) projectRepository.upsert(project);
   const tokenRepository = new TokenSqliteRepository(store);
   const unitOfWork = new SqliteUnitOfWork(store);
 
