@@ -23,7 +23,7 @@ export interface ICandidateSummaryDto {
   receipt_id: string;
   title: string;
   summary: string;
-  class: string;
+  class: ClaimClass;
   project: string | null;
   claim_level: string | null;
   mentions: number;

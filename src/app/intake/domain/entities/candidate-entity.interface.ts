@@ -11,7 +11,7 @@ export interface ICandidateEntity {
   status: CandidateStatus;
   receiptId: string;
   statement: string;
-  claimClass: string;
+  claimClass: ClaimClass;
   createdAt: string;
   updatedAt: string;
 }

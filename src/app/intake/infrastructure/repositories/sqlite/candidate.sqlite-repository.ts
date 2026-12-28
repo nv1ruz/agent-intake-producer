@@ -1,4 +1,8 @@
-import type { CandidateStatus, ICandidateEntity } from '../../../domain/entities/index.js';
+import type {
+  CandidateStatus,
+  ClaimClass,
+  ICandidateEntity,
+} from '../../../domain/entities/index.js';
 import type {
   ICandidateRepository,
   ICandidateWithContentHash,
@@ -12,7 +16,7 @@ interface ICandidateRow {
   status: CandidateStatus;
   receipt_id: string;
   statement: string;
-  claim_class: string;
+  claim_class: ClaimClass;
   created_at: string;
   updated_at: string;
   content_hash?: string | null;

@@ -1,4 +1,4 @@
-import type { AirFeedDocument, AirFeedRecord } from '@nv1ruz/agent-intake-receipt';
+import type { AirFeedDocument, AirFeedRecord, AirFeedScope } from '@nv1ruz/agent-intake-receipt';
 
 /** Identidad de origen de un record (system/type/id) usada para deduplicar. */
 export interface IFeedSourceKeyEntity {
@@ -12,7 +12,7 @@ export interface IFeedBatchEntity {
   id: string;
   feedId: string;
   source: unknown;
-  scope: unknown;
+  scope: AirFeedScope | null;
   window: { from: string; to: string };
   recordCount: number;
   root: string;
