@@ -1,6 +1,14 @@
-import type { Role } from '../../../domain/entities/index.js';
+import type { Role } from '../domain/entities/index.js';
 
-/** Roles autorizados por tool; fuente de la visibilidad en la sesión MCP. */
+/**
+ * Política de autorización por tool: la única fuente de verdad de qué rol
+ * puede invocar cada capacidad de la aplicación.
+ *
+ * El adaptador MCP la consume para filtrar la visibilidad de la sesión y para
+ * la guarda del envelope; cada caso de uso re-verifica contra la misma tabla
+ * (`TOOL_ROLES[tool]`). Dos tablas separadas derivarían en visibilidad y
+ * permiso inconsistentes.
+ */
 export const TOOL_ROLES = {
   feed_ingest: ['ingest'],
   unit_take: ['worker'],

@@ -12,10 +12,9 @@ import {
   internalErrorResponse,
   logUseCaseError,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
 
-const TOOL_NAME = 'status';
-const ALLOWED_ROLES = ['human', 'reader'] as const;
-
+const TOOL_NAME: ToolName = 'status';
 /** Contadores operativos del productor (unidades por estado, recibos, candidatos). */
 export class GetStatusUseCase {
   private readonly unitRepository: IUnitRepository;
@@ -42,7 +41,7 @@ export class GetStatusUseCase {
     const forbidden = forbiddenForRole<IStatusResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
 

@@ -1,5 +1,3 @@
-import type { AgentIntakeExternalReference } from '@nv1ruz/agent-intake-receipt';
-
 /**
  * Identidad de candidato y de evidencia a partir de texto libre.
  *
@@ -15,13 +13,5 @@ export class NormalizeStatementService {
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
     return normalized.length > 0 ? normalized : statement.trim().toLowerCase();
-  }
-
-  /**
-   * Clave de una fuente de evidencia. Se persiste como JSON array y no con un
-   * separador embebido: SQLite trunca los TEXT en el byte NUL.
-   */
-  public sourceKey(ref: AgentIntakeExternalReference): string {
-    return JSON.stringify([ref.system, ref.type, ref.id]);
   }
 }

@@ -15,11 +15,10 @@ import {
   logUseCaseError,
   receiptValidationIssues,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
 import { withWriteLock } from '../write-lock.js';
 
-const TOOL_NAME = 'candidate_decide';
-const ALLOWED_ROLES = ['human'] as const;
-
+const TOOL_NAME: ToolName = 'candidate_decide';
 /**
  * Registra la decisión humana sobre un candidato como un recibo nuevo que
  * supersede al original (el original es inmutable).
@@ -59,7 +58,7 @@ export class DecideCandidateUseCase {
     const forbidden = forbiddenForRole<ICandidateDecideResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
     if (payload.identity.type !== 'human') {

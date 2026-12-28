@@ -21,7 +21,7 @@ import type {
   IUnitEntity,
 } from '../../domain/entities/index.js';
 import type { IFeedRepository } from '../../domain/repositories/index.js';
-import type { SegmentRecordsService } from '../../domain/services/index.js';
+import { type SegmentRecordsService, sourceKeyOf } from '../../domain/services/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
 import type { IUnitOfWork } from '../../domain/services/unit-of-work.interface.js';
 import {
@@ -31,16 +31,10 @@ import {
   invalidResponse,
   logUseCaseError,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
 import { withWriteLock } from '../write-lock.js';
 
-const TOOL_NAME = 'feed_ingest';
-const ALLOWED_ROLES = ['ingest'] as const;
-
-// Clave en memoria para deduplicar dentro de la misma llamada; no se persiste.
-function sourceKey(record: AirFeedRecord): string {
-  return `${record.source.system}\u0000${record.source.type}\u0000${record.source.id}`;
-}
-
+const TOOL_NAME: ToolName = 'feed_ingest';
 /**
  * Ingesta de records de un canal: valida contra `air-feed/v1`, arma un batch
  * con su commitment Merkle y crea las unidades.
@@ -77,7 +71,7 @@ export class IngestFeedUseCase {
     const forbidden = forbiddenForRole<IFeedIngestResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
 
@@ -107,7 +101,7 @@ export class IngestFeedUseCase {
         const fresh: AirFeedRecord[] = [];
         let duplicated = 0;
         for (const record of validRecords) {
-          const key = sourceKey(record);
+          const key = sourceKeyOf(record.source);
           const alreadyStored = this.feedRepository.hasRecord(record.source);
           if (seenInCall.has(key) || alreadyStored) {
             duplicated += 1;

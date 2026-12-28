@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { visibleTools } from '../../../application/index.js';
 import type { IntakeModule } from '../../../composition-root.js';
-import { visibleTools } from './tool-catalog.js';
 import { buildToolset } from './tool-registry.js';
 
 function sendJson(
@@ -30,7 +30,7 @@ function bearerToken(req: IncomingMessage): string | null {
  * identidad autenticada. Sin token → 401; otro path → 404; otro método → 405.
  */
 export function createProducerServer(module: IntakeModule): Server {
-  const toolset = buildToolset(module.useCases);
+  const toolset = buildToolset(module.useCases, module.logger);
 
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');

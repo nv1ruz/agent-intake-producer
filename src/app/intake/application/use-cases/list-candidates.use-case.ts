@@ -6,15 +6,16 @@ import type {
   ICandidateSummaryDto,
 } from '../../domain/dtos/index.js';
 import type { ICandidateRepository, IReceiptRepository } from '../../domain/repositories/index.js';
+import { sourceKeyOf } from '../../domain/services/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
 import {
   forbiddenForRole,
   internalErrorResponse,
   logUseCaseError,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
 
-const TOOL_NAME = 'candidate_list';
-const ALLOWED_ROLES = ['human', 'reader'] as const;
+const TOOL_NAME: ToolName = 'candidate_list';
 const DEFAULT_LIMIT = 50;
 
 interface IReceiptEvidenceLike {
@@ -27,7 +28,10 @@ interface IReceiptEvidenceLike {
 
 function evidenceKey(item: IReceiptEvidenceLike): string {
   const ref = item.ref as { system?: string; type?: string; id?: string } | undefined;
-  const refKey = ref ? `${ref.system}:${ref.type}:${ref.id}` : '';
+  const refKey =
+    ref?.system && ref.type && ref.id
+      ? sourceKeyOf({ system: ref.system, type: ref.type, id: ref.id })
+      : '';
   return `${item.kind}\u0000${item.origin}\u0000${refKey}\u0000${item.excerpt ?? ''}`;
 }
 
@@ -57,7 +61,7 @@ export class ListCandidatesUseCase {
     const forbidden = forbiddenForRole<ICandidateListResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
 

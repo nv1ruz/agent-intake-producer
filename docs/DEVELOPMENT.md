@@ -14,9 +14,10 @@ infrastructure (MCP, CLI, repos, external services)  ──►  application (use
 - `domain/**` and `application/**` must not import zod, `node:sqlite`,
   `node:http{,s}`, `@modelcontextprotocol/sdk` or anything under
   `infrastructure/**`. `domain/**` must not import `application/**`.
-- Zod input parsing lives only in the MCP adapter (`tools/*.tool.ts`); business
-  validation (AIR contract, literal excerpts, lease, roles, dedupe, claim
-  levels) lives in the use case or domain service.
+- Zod parsing lives only at driving edges: MCP tool schemas
+  (`tools/*.tool.ts`) and config/CLI loaders (`infrastructure/config/`).
+  Business validation (AIR contract, literal excerpts, lease, roles, dedupe,
+  claim levels) lives in the use case or domain service.
 - Repositories never open transactions. Multi-write operations run inside
   `IUnitOfWork.run(() => …)`; the callback is synchronous.
 - The composition root is the only place that instantiates concrete adapters.
@@ -44,15 +45,17 @@ infrastructure (MCP, CLI, repos, external services)  ──►  application (use
   10000 / 1000, RFC 3339 timestamps) and call `.describe()` in English on
   every field and sub-object: the description is the contract the MCP client
   discovers.
-- Tool names and roles live in `tool-catalog.ts`; the MCP server registers only
-  the tools visible to the authenticated role, and the use case re-checks.
+- Tool names and roles live in `application/tool-role-policy.ts` (single source);
+  the MCP server registers only the tools visible to the authenticated role, and
+  the use case re-checks against the same table.
 - `docs/tools.schema.json` is generated: after changing a schema run
   `npm run docs:schemas`; `test/docs.spec.ts` fails on drift.
 
 ## Repositories and store
 
 - Ports live in `domain/repositories/*-interface.ts`; implementations in
-  `infrastructure/repositories/sqlite/*.sqlite-repository.ts`.
+  `infrastructure/repositories/sqlite/*.sqlite-repository.ts`. Operator config
+  loaders live in `infrastructure/config/`, not in a repository.
 - Receipts are append-only (sqlite triggers); never update or delete them.
 - Keep unique partial indexes (`receipts_one_decision_uq`,
   `candidates_one_open_uq`) — they back the invariants of one decision per
@@ -103,17 +106,17 @@ grep -rn "zod\|node:sqlite\|modelcontextprotocol\|node:http" \
 2. Add or extend repository ports and their sqlite implementations.
 3. Write the use case (constructor DI, `IProcessResponse`, lock if it writes).
 4. Wire it in `composition-root.ts`.
-5. Add the role entry in `tool-catalog.ts`.
+5. Add the role entry in `application/tool-role-policy.ts`.
 6. Add `tools/{name}.tool.ts` with the complete zod schema and `.describe()`.
-7. Register the factory in `tool-registry.ts` and the schema in
-   `tool-schema-descriptors.ts`.
+7. Register the tool (description, schema and factory) in `TOOL_SPECS` in
+   `tool-registry.ts`; the MCP server and `docs/tools.schema.json` derive from it.
 8. Add tests (use case + e2e tool visibility) and update `docs/REFERENCE.md`.
 9. Run `npm run docs:schemas` and the verification commands.
 
 ## Change checklist
 
 - [ ] `DESIGN.md` invariant still holds (or the change is an explicit decision).
-- [ ] No layer leak; zod only at the MCP edge.
+- [ ] No layer leak; zod only at driving edges (MCP schemas, config/CLI loaders).
 - [ ] Multi-write paths inside `withWriteLock` + `IUnitOfWork`.
 - [ ] Secrets never reach logs, responses or the store.
 - [ ] Tests updated or added; `docs/tools.schema.json` regenerated.

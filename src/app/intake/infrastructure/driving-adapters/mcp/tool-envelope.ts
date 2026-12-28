@@ -1,11 +1,13 @@
 import type { z } from 'zod';
 import {
   EProcessStatus,
+  INTERNAL_ERROR_MESSAGE,
   type IProcessIssue,
   type IProcessResponse,
 } from '../../../../../common/interfaces/index.js';
+import { canUse, type ToolName } from '../../../application/index.js';
 import type { IIdentityEntity } from '../../../domain/entities/index.js';
-import { canUse, type ToolName } from './tool-catalog.js';
+import type { ILogger } from '../../../domain/services/index.js';
 import type { IToolEnvelope, IToolFailure } from './tool-definition.interface.js';
 
 /** Traduce issues de zod a issues de proceso (`input.invalid` con path). */
@@ -44,11 +46,17 @@ export function toEnvelope<T extends object>(response: IProcessResponse<T>): ITo
   return fail(issues);
 }
 
-/** Aplica el filtro de rol y convierte una excepción inesperada en `internal`. */
+/**
+ * Aplica el filtro de rol y convierte una excepción inesperada en `internal`.
+ *
+ * La excepción sólo va al log: el cliente recibe el mensaje genérico, porque el
+ * detalle puede traer rutas, SQL o mensajes del sistema.
+ */
 export async function runTool<T extends object>(
   identity: IIdentityEntity,
   tool: ToolName,
   handler: () => Promise<IToolEnvelope<T>> | IToolEnvelope<T>,
+  logger: ILogger,
 ): Promise<IToolEnvelope<T>> {
   if (!canUse(identity.role, tool)) {
     return fail({
@@ -59,9 +67,14 @@ export async function runTool<T extends object>(
   try {
     return await handler();
   } catch (error) {
+    logger.event('error', 'tool.failed', {
+      tool,
+      actor: identity.id,
+      message: error instanceof Error ? error.message : String(error),
+    });
     return fail({
       code: 'internal',
-      message: error instanceof Error ? error.message : String(error),
+      message: INTERNAL_ERROR_MESSAGE,
     });
   }
 }

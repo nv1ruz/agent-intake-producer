@@ -7,16 +7,18 @@ import {
   internalErrorResponse,
   logUseCaseError,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
+import { withWriteLock } from '../write-lock.js';
 
 const DEFAULT_LEASE_SECONDS = 900;
-const TOOL_NAME = 'unit_take';
-const ALLOWED_ROLES = ['worker'] as const;
-
+const TOOL_NAME: ToolName = 'unit_take';
 /**
  * Reserva la unidad pendiente más antigua con un lease con TTL.
  *
  * El claim es un update condicional (`status = 'pending'`): si otro worker
  * ganó la carrera, se reintenta con la siguiente unidad hasta agotar intentos.
+ * El read-modify-write de `units` corre bajo `withWriteLock` como todo camino
+ * que escribe: la expiración y el claim no pueden intercalarse con otro write.
  */
 export class TakeUnitUseCase {
   private readonly unitRepository: IUnitRepository;
@@ -42,72 +44,74 @@ export class TakeUnitUseCase {
     const forbidden = forbiddenForRole<IUnitTakeResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
 
     try {
-      const leaseSeconds = payload.lease_seconds ?? DEFAULT_LEASE_SECONDS;
-      const now = new Date();
-      const nowIso = now.toISOString();
-      const expiresAt = new Date(now.getTime() + leaseSeconds * 1000).toISOString();
+      return await withWriteLock(async () => {
+        const leaseSeconds = payload.lease_seconds ?? DEFAULT_LEASE_SECONDS;
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const expiresAt = new Date(now.getTime() + leaseSeconds * 1000).toISOString();
 
-      this.unitRepository.releaseExpiredLeases(nowIso);
+        this.unitRepository.releaseExpiredLeases(nowIso);
 
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        const nextUnitId = this.unitRepository.findNextPendingUnitId(payload.project ?? null);
-        if (!nextUnitId) {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const nextUnitId = this.unitRepository.findNextPendingUnitId(payload.project ?? null);
+          if (!nextUnitId) {
+            return {
+              status: EProcessStatus.SUCCESS,
+              message: 'No pending units',
+              data: { lease_token: null, expires_at: null, unit: null },
+            };
+          }
+
+          const leaseToken = this.generateId();
+          const claimed = this.unitRepository.claimUnit(
+            nextUnitId,
+            leaseToken,
+            payload.identity.id,
+            expiresAt,
+            nowIso,
+          );
+          if (!claimed) continue;
+
+          const unit = this.unitRepository.findUnitById(nextUnitId);
+          if (!unit) continue;
+          const project = unit.projectId ? this.projectRepository.findById(unit.projectId) : null;
+          const records = this.unitRepository.listUnitRecordsForTake(unit.id).map((entry) => ({
+            uid: entry.uid,
+            ...(entry.record as unknown as Record<string, unknown>),
+          }));
+
+          this.logger.event('info', 'unit.taken', {
+            unit_id: unit.id,
+            expires_at: expiresAt,
+            actor: payload.identity.id,
+          });
+
           return {
             status: EProcessStatus.SUCCESS,
-            message: 'No pending units',
-            data: { lease_token: null, expires_at: null, unit: null },
+            message: 'Unit leased',
+            data: {
+              lease_token: leaseToken,
+              expires_at: expiresAt,
+              unit: {
+                id: unit.id,
+                project: project ?? null,
+                records,
+              },
+            },
           };
         }
 
-        const leaseToken = this.generateId();
-        const claimed = this.unitRepository.claimUnit(
-          nextUnitId,
-          leaseToken,
-          payload.identity.id,
-          expiresAt,
-          nowIso,
-        );
-        if (!claimed) continue;
-
-        const unit = this.unitRepository.findUnitById(nextUnitId);
-        if (!unit) continue;
-        const project = unit.projectId ? this.projectRepository.findById(unit.projectId) : null;
-        const records = this.unitRepository.listUnitRecordsForTake(unit.id).map((entry) => ({
-          uid: entry.uid,
-          ...(entry.record as unknown as Record<string, unknown>),
-        }));
-
-        this.logger.event('info', 'unit.taken', {
-          unit_id: unit.id,
-          expires_at: expiresAt,
-          actor: payload.identity.id,
-        });
-
         return {
           status: EProcessStatus.SUCCESS,
-          message: 'Unit leased',
-          data: {
-            lease_token: leaseToken,
-            expires_at: expiresAt,
-            unit: {
-              id: unit.id,
-              project: project ?? null,
-              records,
-            },
-          },
+          message: 'No pending units',
+          data: { lease_token: null, expires_at: null, unit: null },
         };
-      }
-
-      return {
-        status: EProcessStatus.SUCCESS,
-        message: 'No pending units',
-        data: { lease_token: null, expires_at: null, unit: null },
-      };
+      });
     } catch (error) {
       logUseCaseError(this.logger, 'unit_take', error);
       return internalErrorResponse();

@@ -8,10 +8,9 @@ import {
   invalidResponse,
   logUseCaseError,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
 
-const TOOL_NAME = 'receipt_get';
-const ALLOWED_ROLES = ['human', 'reader'] as const;
-
+const TOOL_NAME: ToolName = 'receipt_get';
 /**
  * Devuelve un recibo guardado tal cual, sin re-serializar ni re-firmar: el
  * consumidor lo verifica offline con `air-verify`.
@@ -31,7 +30,7 @@ export class GetReceiptUseCase {
     const forbidden = forbiddenForRole<IReceiptGetResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
 

@@ -16,12 +16,15 @@ import type {
   IUnitRepository,
 } from '../../domain/repositories/index.js';
 import type {
+  DedupeCandidatesService,
   IClaimDraft,
+  IDedupePlan,
   IReceiptSigner,
   IRefChecker,
   NormalizeStatementService,
   ReceiptComposerService,
 } from '../../domain/services/index.js';
+import { sourceKeyOf } from '../../domain/services/index.js';
 import type { ILogger } from '../../domain/services/logger.interface.js';
 import type { IUnitOfWork } from '../../domain/services/unit-of-work.interface.js';
 import {
@@ -31,24 +34,13 @@ import {
   logUseCaseError,
   receiptValidationIssues,
 } from '../process-response.utility.js';
+import { TOOL_ROLES, type ToolName } from '../tool-role-policy.js';
 import { withWriteLock } from '../write-lock.js';
 
-const TOOL_NAME = 'unit_submit';
-const ALLOWED_ROLES = ['worker'] as const;
-
+const TOOL_NAME: ToolName = 'unit_submit';
 // El lease se pierde cuando `completeUnit` no afecta filas: se usa una excepción
 // interna para revertir la transacción de escrituras antes de responder INVALID.
 class LeaseLostError extends Error {}
-
-interface IDedupePlan {
-  mode: 'new' | 'duplicate' | 'reopen';
-  dedupeKey: string;
-  candidateId: string;
-  referenceReceiptId: string | null;
-  referenceContentHash: string | null;
-  evidenceKeys: string[];
-  insertCandidate: boolean;
-}
 
 interface IPendingReceipt {
   receipt: AgentIntakeReceipt;
@@ -81,6 +73,7 @@ export class SubmitUnitUseCase {
   private readonly signer: IReceiptSigner;
   private readonly logger: ILogger;
   private readonly normalizeStatement: NormalizeStatementService;
+  private readonly dedupeCandidates: DedupeCandidatesService;
   private readonly generateId: () => string;
   private readonly unitOfWork: IUnitOfWork;
 
@@ -94,6 +87,7 @@ export class SubmitUnitUseCase {
     signer: IReceiptSigner,
     logger: ILogger,
     normalizeStatement: NormalizeStatementService,
+    dedupeCandidates: DedupeCandidatesService,
     generateId: () => string,
     unitOfWork: IUnitOfWork,
   ) {
@@ -106,6 +100,7 @@ export class SubmitUnitUseCase {
     this.signer = signer;
     this.logger = logger;
     this.normalizeStatement = normalizeStatement;
+    this.dedupeCandidates = dedupeCandidates;
     this.generateId = generateId;
     this.unitOfWork = unitOfWork;
   }
@@ -116,7 +111,7 @@ export class SubmitUnitUseCase {
     const forbidden = forbiddenForRole<IUnitSubmitResultDto>(
       payload.identity,
       TOOL_NAME,
-      ALLOWED_ROLES,
+      TOOL_ROLES[TOOL_NAME],
     );
     if (forbidden) return forbidden;
 
@@ -207,20 +202,27 @@ export class SubmitUnitUseCase {
           const plannedInSubmission = new Map<string, { candidateId: string; receiptId: string }>();
           for (const draft of drafts) {
             const sourceKeys = draft.citations.map((citation) =>
-              this.normalizeStatement.sourceKey(citation.entry.record.source),
+              sourceKeyOf(citation.entry.record.source),
             );
-            let plan = this.resolveDedupe(unit.projectId, draft.statement, sourceKeys);
+            const dedupeKey = this.normalizeStatement.normalizeStatement(draft.statement);
+            const open = this.candidateRepository.findOpenByDedupe(dedupeKey, unit.projectId);
+            const decided = this.candidateRepository.findLatestDecidedByDedupe(
+              dedupeKey,
+              unit.projectId,
+            );
+            const decidedEvidenceKeys =
+              decided?.candidate.status === 'dismissed'
+                ? this.candidateRepository.listEvidenceKeys(decided.candidate.id)
+                : [];
+            let plan = this.dedupeCandidates.plan({
+              dedupeKey,
+              evidenceKeys: sourceKeys,
+              open,
+              decided,
+              decidedEvidenceKeys,
+            });
             const earlier = plannedInSubmission.get(plan.dedupeKey);
-            if (earlier && (plan.mode === 'new' || plan.mode === 'reopen')) {
-              plan = {
-                ...plan,
-                mode: 'duplicate',
-                candidateId: earlier.candidateId,
-                referenceReceiptId: earlier.receiptId,
-                referenceContentHash: null,
-                insertCandidate: false,
-              };
-            }
+            if (earlier) plan = this.dedupeCandidates.joinEarlier(plan, earlier);
             const receiptId = `rcpt-${this.generateId()}`;
             if (plan.mode === 'new' || plan.mode === 'reopen') {
               plannedInSubmission.set(plan.dedupeKey, { candidateId: plan.candidateId, receiptId });
@@ -353,76 +355,5 @@ export class SubmitUnitUseCase {
       logUseCaseError(this.logger, 'unit_submit', error);
       return internalErrorResponse();
     }
-  }
-
-  private resolveDedupe(
-    projectId: string | null,
-    statement: string,
-    evidenceKeys: string[],
-  ): IDedupePlan {
-    const dedupeKey = this.normalizeStatement.normalizeStatement(statement);
-    const keys = [...new Set(evidenceKeys)];
-
-    const open = this.candidateRepository.findOpenByDedupe(dedupeKey, projectId);
-    if (open) {
-      return {
-        mode: 'duplicate',
-        dedupeKey,
-        candidateId: open.candidate.id,
-        referenceReceiptId: open.candidate.receiptId,
-        referenceContentHash: open.contentHash,
-        evidenceKeys: keys,
-        insertCandidate: false,
-      };
-    }
-
-    const decided = this.candidateRepository.findLatestDecidedByDedupe(dedupeKey, projectId);
-    if (!decided) {
-      return {
-        mode: 'new',
-        dedupeKey,
-        candidateId: this.generateId(),
-        referenceReceiptId: null,
-        referenceContentHash: null,
-        evidenceKeys: keys,
-        insertCandidate: true,
-      };
-    }
-
-    if (decided.candidate.status === 'accepted') {
-      return {
-        mode: 'duplicate',
-        dedupeKey,
-        candidateId: decided.candidate.id,
-        referenceReceiptId: decided.candidate.receiptId,
-        referenceContentHash: decided.contentHash,
-        evidenceKeys: keys,
-        insertCandidate: false,
-      };
-    }
-
-    const known = new Set(this.candidateRepository.listEvidenceKeys(decided.candidate.id));
-    const hasNewEvidence = keys.some((key) => !known.has(key));
-    if (hasNewEvidence) {
-      return {
-        mode: 'reopen',
-        dedupeKey,
-        candidateId: this.generateId(),
-        referenceReceiptId: decided.candidate.receiptId,
-        referenceContentHash: decided.contentHash,
-        evidenceKeys: keys,
-        insertCandidate: true,
-      };
-    }
-
-    return {
-      mode: 'duplicate',
-      dedupeKey,
-      candidateId: decided.candidate.id,
-      referenceReceiptId: decided.candidate.receiptId,
-      referenceContentHash: decided.contentHash,
-      evidenceKeys: keys,
-      insertCandidate: false,
-    };
   }
 }

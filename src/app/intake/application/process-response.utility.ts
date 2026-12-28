@@ -1,6 +1,7 @@
 import { type AgentIntakeReceipt, validateAgentIntakeReceipt } from '@nv1ruz/agent-intake-receipt';
 import {
   EProcessStatus,
+  INTERNAL_ERROR_MESSAGE,
   type IProcessIssue,
   type IProcessResponse,
 } from '../../../common/interfaces/index.js';
@@ -52,7 +53,7 @@ export function forbiddenForRole<T>(
 export function internalErrorResponse<T>(): IProcessResponse<T> {
   return {
     status: EProcessStatus.ERROR,
-    message: 'Internal error while processing the request',
+    message: INTERNAL_ERROR_MESSAGE,
   };
 }
 

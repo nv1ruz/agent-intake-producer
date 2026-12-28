@@ -13,6 +13,7 @@ import {
 } from '@nv1ruz/agent-intake-receipt';
 import type { IUnitRecordEntryEntity } from '../entities/index.js';
 import type { IFindingRefCheck } from './ref-checker.interface.js';
+import { sourceKeyOf } from './source-key.utility.js';
 
 /** Identidad de servicio que firma los checks de refs; debe diferir del actor del recibo. */
 export const REF_CHECKER_ACTOR: AgentIntakeActor = { type: 'service', id: 'service:ref-checker' };
@@ -66,16 +67,12 @@ const AUTHORITY_ACTIONS = ['read_sources', 'read_repository', 'propose_work_item
 const TITLE_MAX = 512;
 const MAX_SAFE_INTEGER = 9007199254740991;
 
-function refKey(ref: AgentIntakeExternalReference): string {
-  return `${ref.system}\u0000${ref.type}\u0000${ref.id}`;
-}
-
 function distinctRefs(records: readonly IUnitRecordEntryEntity[]): AgentIntakeExternalReference[] {
   const seen = new Set<string>();
   const refs: AgentIntakeExternalReference[] = [];
   for (const entry of records) {
     const ref = entry.record.container ?? entry.record.source;
-    const key = refKey(ref);
+    const key = sourceKeyOf(ref);
     if (seen.has(key)) continue;
     seen.add(key);
     refs.push({
@@ -342,9 +339,11 @@ export class ReceiptComposerService {
   }
 
   /**
-   * Records a human decision on an existing candidate as a new receipt that
-   * supersedes the original. The producer is the actor; the human is the
-   * acceptance actor, so acceptance is never self-acceptance.
+   * Registra la decisión humana sobre un candidato como un recibo nuevo que
+   * reemplaza al original (`supersedes`).
+   *
+   * El actor es el productor; el humano va en `outcome.acceptance.actor`, así
+   * la aceptación nunca es autoaceptación.
    */
   public composeDecisionReceipt(params: IDecisionParams): AgentIntakeReceipt {
     const { original, decision, decider, occurredAt } = params;

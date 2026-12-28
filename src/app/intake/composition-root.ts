@@ -17,18 +17,12 @@ import type {
   ITokenRepository,
   IUnitRepository,
 } from './domain/repositories/index.js';
-import type {
-  ILogger,
-  IReceiptSigner,
-  IRefChecker,
+import type { ILogger, IReceiptSigner, IRefChecker } from './domain/services/index.js';
+import {
+  DedupeCandidatesService,
   NormalizeStatementService,
   ReceiptComposerService,
   SegmentRecordsService,
-} from './domain/services/index.js';
-import {
-  NormalizeStatementService as NormalizeStatementServiceClass,
-  ReceiptComposerService as ReceiptComposerServiceClass,
-  SegmentRecordsService as SegmentRecordsServiceClass,
 } from './domain/services/index.js';
 import {
   GitRefChecker,
@@ -108,9 +102,10 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
   const unitOfWork = new SqliteUnitOfWork(store);
 
   const logger = new JsonLoggerService();
-  const segmentRecords = new SegmentRecordsServiceClass(generateId);
-  const normalizeStatement = new NormalizeStatementServiceClass();
-  const receiptComposer = new ReceiptComposerServiceClass(generateId);
+  const segmentRecords = new SegmentRecordsService(generateId);
+  const normalizeStatement = new NormalizeStatementService();
+  const receiptComposer = new ReceiptComposerService(generateId);
+  const dedupeCandidates = new DedupeCandidatesService(generateId);
   const refChecker = new GitRefChecker();
   const tokenManager = new TokenManagerService(tokenRepository);
 
@@ -133,6 +128,7 @@ export function createIntakeModule(options: IntakeModuleOptions): IntakeModule {
       signer,
       logger,
       normalizeStatement,
+      dedupeCandidates,
       generateId,
       unitOfWork,
     ),

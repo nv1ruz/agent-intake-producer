@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { canUse, visibleTools } from '../src/app/intake/application/index.js';
 import type { IIdentityEntity } from '../src/app/intake/domain/entities/index.js';
-import {
-  canUse,
-  visibleTools,
-} from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-catalog.js';
+import type { ILogger } from '../src/app/intake/domain/services/index.js';
 import {
   fail,
   ok,
@@ -32,6 +30,16 @@ describe('tool catalog', () => {
   });
 });
 
+function recordingLogger(): { logger: ILogger; events: unknown[] } {
+  const events: unknown[] = [];
+  return {
+    events,
+    logger: {
+      event: (level, event, fields) => events.push({ level, event, fields }),
+    },
+  };
+}
+
 describe('envelope', () => {
   it('wraps data and issues in the uniform shape', () => {
     expect(ok({ count: 2 })).toEqual({ ok: true, count: 2 });
@@ -43,14 +51,16 @@ describe('envelope', () => {
 
   it('runs a tool handler for an allowed role', async () => {
     const identity: IIdentityEntity = { id: 'w1', type: 'agent', role: 'worker' };
-    const result = await runTool(identity, 'unit_take', () => ok({ unit: null }));
+    const { logger } = recordingLogger();
+    const result = await runTool(identity, 'unit_take', () => ok({ unit: null }), logger);
     expect(result).toEqual({ ok: true, unit: null });
   });
 
   it('rejects a tool outside the role without calling the handler', async () => {
     const identity: IIdentityEntity = { id: 'w1', type: 'agent', role: 'worker' };
     const handler = vi.fn(() => ok({}));
-    const result = await runTool(identity, 'feed_ingest', handler);
+    const { logger } = recordingLogger();
+    const result = await runTool(identity, 'feed_ingest', handler, logger);
     expect(handler).not.toHaveBeenCalled();
     expect(result).toEqual({
       ok: false,
@@ -63,14 +73,21 @@ describe('envelope', () => {
     });
   });
 
-  it('turns an unexpected handler failure into an internal issue', async () => {
+  it('turns an unexpected handler failure into a generic internal issue and logs the detail', async () => {
     const identity: IIdentityEntity = { id: 'i1', type: 'agent', role: 'ingest' };
-    const result = await runTool(identity, 'feed_ingest', async () => {
-      throw new Error('disk on fire');
-    });
+    const { logger, events } = recordingLogger();
+    const result = await runTool(
+      identity,
+      'feed_ingest',
+      async () => {
+        throw new Error('disk on fire');
+      },
+      logger,
+    );
     expect(result).toEqual({
       ok: false,
-      issues: [{ code: 'internal', message: 'disk on fire' }],
+      issues: [{ code: 'internal', message: 'Internal error while processing the request' }],
     });
+    expect(JSON.stringify(events)).toContain('disk on fire');
   });
 });

@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!dist", "!store", "!coverage"]
+    "includes": ["**", "!dist", "!store", "!coverage", "!docs/tools.schema.json"]
   },
   "formatter": {
     "enabled": true,

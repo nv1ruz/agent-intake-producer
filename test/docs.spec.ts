@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { TOOL_ROLES } from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-catalog.js';
+import { TOOL_ROLES } from '../src/app/intake/application/index.js';
 import { describeToolSchemas } from '../src/app/intake/infrastructure/driving-adapters/mcp/tool-schema-descriptors.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
